@@ -13,6 +13,9 @@ import { authRouter, meRouter } from "./modules/auth/auth.routes.js";
 import { orgRouter, invitationRouter } from "./modules/organizations/organization.routes.js";
 import { storeProfileRouter } from "./modules/storeProfiles/storeProfile.routes.js";
 import { menuRouter } from "./modules/menu/menu.routes.js";
+import { tableRouter } from "./modules/tables/table.routes.js";
+import { orderRouter } from "./modules/orders/order.routes.js";
+import { publicStoreRouter } from "./modules/orders/public.routes.js";
 
 export function createApp() {
   const app = express();
@@ -88,6 +91,9 @@ export function createApp() {
   v1.use("/orgs", orgRouter);
   v1.use("/orgs/:orgId/stores/:storeId", storeProfileRouter);
   v1.use("/orgs/:orgId/stores/:storeId", menuRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", tableRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", orderRouter);
+  v1.use("/public", publicStoreRouter);
   v1.use("/invitations", invitationRouter);
 
   app.use("/api/v1", v1);
