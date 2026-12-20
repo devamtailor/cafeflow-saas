@@ -1,8 +1,6 @@
 import mongoose from "mongoose";
 import { logger } from "../config/logger.js";
 
-mongoose.set("sanitizeFilter", true);
-
 export async function connectDatabase(uri: string): Promise<void> {
   if (mongoose.connection.readyState === 1) return;
   await mongoose.connect(uri);
