@@ -10,6 +10,7 @@ import * as orgService from "./organization.service.js";
 import { StoreModel } from "../stores/store.model.js";
 import { ConflictError, NotFoundError } from "../../shared/errors.js";
 import { recordAuditLog } from "../auditLogs/auditLog.model.js";
+import { assertStoreCreationEntitlement } from "../subscriptions/entitlement.service.js";
 
 export const orgRouter = Router();
 
@@ -175,6 +176,7 @@ orgRouter.post(
   validateRequest({ body: createStoreSchema }),
   async (req, res, next) => {
     try {
+      await assertStoreCreationEntitlement(req.tenant!.orgId);
       const dup = await StoreModel.findOne({ slug: req.body.slug }).lean();
       if (dup) throw new ConflictError("Store slug already in use");
 

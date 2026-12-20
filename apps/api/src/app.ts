@@ -21,6 +21,7 @@ import { posRouter } from "./modules/pos/pos.routes.js";
 import { paymentRouter, webhookRouter } from "./modules/payments/payment.routes.js";
 import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
 import { orgReportsRouter, storeReportsRouter } from "./modules/reports/reports.routes.js";
+import { orgSubscriptionRouter, platformRouter } from "./modules/subscriptions/subscription.routes.js";
 
 export function createApp() {
   const app = express();
@@ -95,6 +96,8 @@ export function createApp() {
   v1.use("/me", meRouter);
   v1.use("/orgs", orgRouter);
   v1.use("/orgs/:orgId", orgReportsRouter);
+  v1.use("/orgs/:orgId", orgSubscriptionRouter);
+  v1.use("/platform", platformRouter);
   v1.use("/orgs/:orgId/stores/:storeId", storeProfileRouter);
   v1.use("/orgs/:orgId/stores/:storeId", menuRouter);
   v1.use("/orgs/:orgId/stores/:storeId", tableRouter);
