@@ -1,0 +1,27 @@
+# CafeFlow — Security Threat Model
+
+**Scope:** Multi-tenant SaaS API (`/api/v1`), MongoDB data layer, authentication/session subsystem, public storefront, QR table ordering, and file uploads.
+
+---
+
+## Threat Matrix & Concrete Mitigations
+
+| # | Threat Category | Concrete Attack Scenario in CafeFlow | Severity | Architectural Mitigation | Verification Method |
+|---|---|---|---|---|---|
+| **T1** | Broken Access Control | Cashier or Waiter calls `PUT /stores/:storeId/profile` or `DELETE /products/:id` directly via curl | Critical | `requirePermission(...)` middleware on every route + service-level permission checks; never rely on React route hiding | Automated RBAC matrix tests |
+| **T2** | Cross-Tenant Data Leakage | Org A user sends Org B's `storeId` or `orderId` in URL or body | Critical | `resolveTenantContext` verifies DB membership & `Store.organizationId === orgId`; every query wrapped in `scopeFilter(ctx)` | Automated cross-tenant isolation suite |
+| **T3** | IDOR (Insecure Direct Object Reference) | Customer requests another customer's order via `/public/orders/:orderNumber` or `?customerId=` | High | Customer routes derive identity from `req.auth.userId` or signed `X-Guest-Order-Token` hash; never accept arbitrary `userId` query param | Supertest IDOR negative tests |
+| **T4** | NoSQL / Query Injection | Attacker sends `{ "email": { "$ne": null } }` in login or filter query | High | Strict Zod schema validation strips/rejects non-primitive types before Mongoose; `sanitizeFilter` enabled | Zod unit & API fuzz tests |
+| **T5** | XSS (Cross-Site Scripting) | Malicious `<script>` in cafe description, product name, or customer order notes | High | React auto-escaping (zero `dangerouslySetInnerHTML`), strict CSP via Helmet, Access Token kept in memory (not `localStorage`) | CSP header check + frontend tests |
+| **T6** | CSRF (Cross-Site Request Forgery) | Malicious site triggers `POST /auth/refresh` or mutation using victim's cookies | High | `SameSite=Strict` refresh cookie + `Authorization: Bearer` header required on all mutations + `Origin` header check on `/auth/refresh` & `/logout` | Cookie attribute & Origin check tests |
+| **T7** | Brute-Force Login / Enumeration | Automated credential stuffing against `/auth/login` or `/auth/forgot-password` | High | Per-IP + per-email rate limiting (`10/15m`), `argon2id`/`bcrypt` cost ≥ 12, uniform error responses | Rate-limit integration tests |
+| **T8** | Session Theft & Refresh Token Reuse | Attacker steals refresh cookie and replays it after victim refreshes | Critical | Rotating refresh tokens stored as SHA-256 hashes; reuse immediately revokes entire `tokenFamilyId` and logs `SECURITY_REFRESH_REUSE` | Refresh rotation & reuse unit/API tests |
+| **T9** | Rate Limiting / DoS | Flooding public `/public/stores/:slug/orders` or QR validation endpoints | Medium | Tiered rate limits (stricter on public order creation & auth; standard on authenticated staff APIs) + body size limit (`1mb`) | Rate-limit middleware tests |
+| **T10** | File-Upload Attacks | Uploading SVG with embedded JS, polyglot executable, or 50MB payload as product image | High | Strict MIME & magic-byte allowlist (`image/jpeg`, `image/png`, `image/webp` only — no raw SVG), max 5MB, randomized storage keys, served from separate storage origin | Upload validation unit tests |
+| **T11** | Payment & Price Tampering | Client submits `unitPriceMinor: 1`, `totalMinor: 0`, or `paymentStatus: "paid"` | Critical | Server ignores client prices/totals, computes all line items/taxes/discounts from DB `Product`/`Tax`/`Discount`, and derives `paymentStatus` solely from payment service | Order pricing tamper tests |
+| **T12** | Duplicate Webhooks / Payment Replay | Payment gateway retries the same webhook twice causing double credit or duplicate order | High | Verify cryptographic webhook HMAC signature + store unique `externalEventId` in idempotency ledger inside transaction | Webhook idempotency tests (Phase 4+) |
+| **T13** | Order Replay / Double-Click Submit | Poor cafe Wi-Fi causes customer app to submit `POST /orders` twice | Medium | Mandatory `Idempotency-Key` header backed by sparse compound unique index `{ storeId: 1, idempotencyKey: 1 }` returning the original order | Concurrency & duplicate-submit tests |
+| **T14** | Privilege Escalation | User passes `isPlatformAdmin: true` or `roleKey: "org_owner"` in registration or profile update | Critical | Explicit Zod allowlist DTOs; `isPlatformAdmin` and `roleKey` never accepted from self-service endpoints | Mass-assignment negative tests |
+| **T15** | Information Leakage | Stack traces, internal Mongo `_id`s in QR codes, or private owner emails exposed publicly | High | Opaque random `qrCodes.token` (no `_id` in QR), explicit public DTO serializers, generic `500` in prod, Pino log redaction | Serializer unit & API response assertions |
+| **T16** | Unauthorized Org Switching | User crafts request with `orgId` of an org they were removed from | Critical | Membership status (`active`) checked live on every request (not cached indefinitely in JWT) | Revoked-membership access tests |
+| **T17** | Accidental Historical Data Loss | Org owner deletes a product or archives a store, corrupting past tax/financial records | High | Purchase-time snapshots embedded in `orders.items[]`; soft-archival (`deletedAt`/`status: archived`) for orgs, stores, products, and orders | Snapshot immutability tests |
