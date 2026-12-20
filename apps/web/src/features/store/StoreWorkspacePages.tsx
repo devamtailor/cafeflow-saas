@@ -242,28 +242,3 @@ export function StoreMenuPage() {
     </div>
   );
 }
-
-export function StoreProfileAndReportsPage({ mode }: { mode: "profile" | "inventory" | "reports" | "members" | "subscription" }) {
-  const { orgId = "", storeId = "" } = useParams();
-  const queryMap = {
-    profile: `/orgs/${orgId}/stores/${storeId}/profile`,
-    inventory: `/orgs/${orgId}/stores/${storeId}/inventory/items`,
-    reports: `/orgs/${orgId}/stores/${storeId}/reports/sales`,
-    members: `/orgs/${orgId}/members`,
-    subscription: `/orgs/${orgId}/subscription`,
-  };
-  const { data, isLoading } = useQuery({
-    queryKey: [mode, orgId, storeId],
-    queryFn: () => apiRequest<Record<string, unknown>>(queryMap[mode]),
-  });
-
-  if (isLoading) return <Spinner />;
-  return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-extrabold text-ink capitalize">{mode}</h1>
-      <Card className="p-5">
-        <pre className="text-xs font-mono overflow-x-auto text-ink-muted">{JSON.stringify(data, null, 2)}</pre>
-      </Card>
-    </div>
-  );
-}

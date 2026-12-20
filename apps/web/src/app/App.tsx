@@ -3,13 +3,13 @@ import { AuthProvider, useAuth } from "../stores/authStore";
 import { LoginPage, RegisterPage, WorkspacesPage } from "../features/auth/AuthPages";
 import { PublicStorefrontPage } from "../features/storefront/PublicStorefrontPage";
 import { WorkspaceLayout } from "../layouts/WorkspaceLayout";
-import {
-  StoreMenuPage,
-  StoreOrdersPage,
-  StoreProfileAndReportsPage,
-  StoreTablesPage,
-} from "../features/store/StoreWorkspacePages";
+import { StoreMenuPage, StoreOrdersPage, StoreTablesPage } from "../features/store/StoreWorkspacePages";
+import { StoreProfilePage } from "../features/store/StoreProfilePage";
+import { StoreInventoryPage } from "../features/store/StoreInventoryPage";
+import { StoreReportsPage } from "../features/store/StoreReportsPage";
+import { OrgMembersPage, OrgSubscriptionPage } from "../features/org/OrgMembersAndSubscriptionPages";
 import { KdsPage, PlatformAdminPage, PosPage } from "../features/ops/PosAndKdsPages";
+import { WaiterFloorPage } from "../features/ops/WaiterFloorPage";
 import { Spinner } from "../components/ui";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -75,14 +75,15 @@ export default function App() {
             </RequireAuth>
           }
         >
-          <Route path="members" element={<StoreProfileAndReportsPage mode="members" />} />
-          <Route path="subscription" element={<StoreProfileAndReportsPage mode="subscription" />} />
+          <Route path="members" element={<OrgMembersPage />} />
+          <Route path="subscription" element={<OrgSubscriptionPage />} />
           <Route path="store/:storeId/orders" element={<StoreOrdersPage />} />
+          <Route path="store/:storeId/floor" element={<WaiterFloorPage />} />
           <Route path="store/:storeId/menu" element={<StoreMenuPage />} />
           <Route path="store/:storeId/tables" element={<StoreTablesPage />} />
-          <Route path="store/:storeId/profile" element={<StoreProfileAndReportsPage mode="profile" />} />
-          <Route path="store/:storeId/inventory" element={<StoreProfileAndReportsPage mode="inventory" />} />
-          <Route path="store/:storeId/reports" element={<StoreProfileAndReportsPage mode="reports" />} />
+          <Route path="store/:storeId/profile" element={<StoreProfilePage />} />
+          <Route path="store/:storeId/inventory" element={<StoreInventoryPage />} />
+          <Route path="store/:storeId/reports" element={<StoreReportsPage />} />
         </Route>
 
         <Route path="/" element={<Navigate to="/login" replace />} />
