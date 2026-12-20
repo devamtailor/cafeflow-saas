@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "seed": "tsx src/database/seed.ts"
+    "seed": "tsx src/database/seed.ts",
+    "seed:demo": "tsx src/database/seed-demo.ts"
   },
   "dependencies": {
     "@cafeflow/contracts": "workspace:*",

@@ -33,7 +33,9 @@ function parseTrustProxy(val: string | undefined): boolean | number | string {
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    PORT: z.coerce.number().int().positive().optional(),
     API_PORT: z.coerce.number().int().positive().default(4000),
+    UPLOADS_DIR: z.string().optional(),
     APP_PUBLIC_URL: z.string().url().default("http://localhost:5174"),
     CORS_ALLOWED_ORIGINS: z.string().default("http://localhost:5174"),
     TRUST_PROXY: z.string().optional().default("false"),
@@ -159,6 +161,7 @@ export function validateEnv(raw: Record<string, string | undefined>): Env {
   }
   return {
     ...parsed.data,
+    API_PORT: parsed.data.PORT ?? parsed.data.API_PORT,
     TRUST_PROXY_PARSED: parseTrustProxy(parsed.data.TRUST_PROXY),
   };
 }

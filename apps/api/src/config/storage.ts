@@ -202,7 +202,7 @@ export function createStorageProvider(config = env): StorageProvider {
       publicBaseUrl: config.S3_PUBLIC_BASE_URL,
     });
   }
-  return new LocalStorageProvider();
+  return new LocalStorageProvider(config.UPLOADS_DIR || path.resolve(process.cwd(), "uploads"));
 }
 
 export const storageProvider: StorageProvider = createStorageProvider();

@@ -57,7 +57,7 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.use(globalRateLimiter);
 
-  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  app.use("/uploads", express.static(path.resolve(env.UPLOADS_DIR || path.resolve(process.cwd(), "uploads"))));
 
   const v1 = express.Router();
 
