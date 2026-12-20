@@ -11,6 +11,8 @@ import { isDatabaseReady } from "./database/connection.js";
 import { sendSuccess } from "./shared/response.js";
 import { authRouter, meRouter } from "./modules/auth/auth.routes.js";
 import { orgRouter, invitationRouter } from "./modules/organizations/organization.routes.js";
+import { storeProfileRouter } from "./modules/storeProfiles/storeProfile.routes.js";
+import { menuRouter } from "./modules/menu/menu.routes.js";
 
 export function createApp() {
   const app = express();
@@ -84,6 +86,8 @@ export function createApp() {
   v1.use("/auth", authRouter);
   v1.use("/me", meRouter);
   v1.use("/orgs", orgRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", storeProfileRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", menuRouter);
   v1.use("/invitations", invitationRouter);
 
   app.use("/api/v1", v1);
