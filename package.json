@@ -1,0 +1,16 @@
+{
+  "name": "cafeflow-saas",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @cafeflow/api dev",
+    "dev:web": "pnpm --filter @cafeflow/web dev",
+    "build": "pnpm --filter @cafeflow/contracts build && pnpm --filter @cafeflow/api build && pnpm --filter @cafeflow/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @cafeflow/api test && pnpm --filter @cafeflow/web test",
+    "test:api": "pnpm --filter @cafeflow/api test",
+    "test:web": "pnpm --filter @cafeflow/web test",
+    "seed": "pnpm --filter @cafeflow/api seed"
+  }
+}
