@@ -16,6 +16,9 @@ import { menuRouter } from "./modules/menu/menu.routes.js";
 import { tableRouter } from "./modules/tables/table.routes.js";
 import { orderRouter } from "./modules/orders/order.routes.js";
 import { publicStoreRouter } from "./modules/orders/public.routes.js";
+import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
+import { posRouter } from "./modules/pos/pos.routes.js";
+import { paymentRouter, webhookRouter } from "./modules/payments/payment.routes.js";
 
 export function createApp() {
   const app = express();
@@ -93,6 +96,10 @@ export function createApp() {
   v1.use("/orgs/:orgId/stores/:storeId", menuRouter);
   v1.use("/orgs/:orgId/stores/:storeId", tableRouter);
   v1.use("/orgs/:orgId/stores/:storeId", orderRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", kitchenRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", posRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", paymentRouter);
+  v1.use("/webhooks", webhookRouter);
   v1.use("/public", publicStoreRouter);
   v1.use("/invitations", invitationRouter);
 
