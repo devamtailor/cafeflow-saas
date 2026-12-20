@@ -186,6 +186,20 @@ inventoryRouter.post(
   }
 );
 
+inventoryRouter.get("/purchase-orders", requirePermission("inventory:read"), async (req, res, next) => {
+  try {
+    const purchaseOrders = await PurchaseOrderModel.find(scopeFilter(req.tenant!))
+      .populate("supplierId", "name contactName phone")
+      .populate("items.inventoryItemId", "sku name unit")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return sendSuccess(res, { purchaseOrders });
+  } catch (err) {
+    next(err);
+  }
+});
+
 inventoryRouter.post(
   "/purchase-orders",
   requirePermission("inventory:manage"),

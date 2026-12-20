@@ -9,6 +9,7 @@ import { requirePermission } from "../../middleware/requirePermission.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { scopeFilter } from "../../database/scope.js";
 import { withTransaction } from "../../database/transaction.js";
+import { env } from "../../config/env.js";
 import { sendSuccess } from "../../shared/response.js";
 import { NotFoundError, UnauthorizedError, ValidationError } from "../../shared/errors.js";
 import { OrderModel, PaymentModel, RefundModel } from "../orders/order.model.js";
@@ -220,17 +221,18 @@ paymentRouter.get("/orders/:orderId/receipt", requirePermission("order:read"), a
 
 /* ---------------- SANDBOX PAYMENT WEBHOOK (HMAC + IDEMPOTENCY) ---------------- */
 export const webhookRouter = Router();
-const SANDBOX_WEBHOOK_SECRET = process.env.SANDBOX_WEBHOOK_SECRET || "cafeflow-sandbox-webhook-secret";
 
 webhookRouter.post("/payments/sandbox", async (req, res, next) => {
   try {
     const sig = req.header("x-sandbox-signature") || "";
     const expected = crypto
-      .createHmac("sha256", SANDBOX_WEBHOOK_SECRET)
+      .createHmac("sha256", env.SANDBOX_WEBHOOK_SECRET)
       .update(JSON.stringify(req.body))
       .digest("hex");
 
-    if (!sig || sig !== expected) {
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (!sig || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       throw new UnauthorizedError("Invalid webhook signature", "INVALID_WEBHOOK_SIGNATURE");
     }
 
@@ -269,6 +271,22 @@ webhookRouter.post("/payments/sandbox", async (req, res, next) => {
           externalRef: eventId,
         });
         order.paymentStatus = "paid";
+        await order.save();
+      }
+    } else if (eventType === "payment.failed") {
+      const order = await OrderModel.findById(orderId);
+      if (order && order.paymentStatus !== "paid") {
+        await PaymentModel.create({
+          organizationId: order.organizationId,
+          storeId: order.storeId,
+          orderId: order._id,
+          method: "online",
+          amountMinor: amountMinor || order.totalMinor,
+          status: "failed",
+          provider: "sandbox",
+          externalRef: eventId,
+        });
+        order.paymentStatus = "failed";
         await order.save();
       }
     }

@@ -27,6 +27,10 @@ import { orgSubscriptionRouter, platformRouter } from "./modules/subscriptions/s
 export function createApp() {
   const app = express();
 
+  if (env.TRUST_PROXY_PARSED !== false) {
+    app.set("trust proxy", env.TRUST_PROXY_PARSED);
+  }
+
   const allowedOrigins = env.CORS_ALLOWED_ORIGINS.split(",")
     .map((o) => o.trim())
     .filter(Boolean);
