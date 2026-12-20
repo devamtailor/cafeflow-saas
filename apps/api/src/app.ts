@@ -19,6 +19,8 @@ import { publicStoreRouter } from "./modules/orders/public.routes.js";
 import { kitchenRouter } from "./modules/kitchen/kitchen.routes.js";
 import { posRouter } from "./modules/pos/pos.routes.js";
 import { paymentRouter, webhookRouter } from "./modules/payments/payment.routes.js";
+import { inventoryRouter } from "./modules/inventory/inventory.routes.js";
+import { orgReportsRouter, storeReportsRouter } from "./modules/reports/reports.routes.js";
 
 export function createApp() {
   const app = express();
@@ -92,6 +94,7 @@ export function createApp() {
   v1.use("/auth", authRouter);
   v1.use("/me", meRouter);
   v1.use("/orgs", orgRouter);
+  v1.use("/orgs/:orgId", orgReportsRouter);
   v1.use("/orgs/:orgId/stores/:storeId", storeProfileRouter);
   v1.use("/orgs/:orgId/stores/:storeId", menuRouter);
   v1.use("/orgs/:orgId/stores/:storeId", tableRouter);
@@ -99,6 +102,8 @@ export function createApp() {
   v1.use("/orgs/:orgId/stores/:storeId", kitchenRouter);
   v1.use("/orgs/:orgId/stores/:storeId", posRouter);
   v1.use("/orgs/:orgId/stores/:storeId", paymentRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", inventoryRouter);
+  v1.use("/orgs/:orgId/stores/:storeId", storeReportsRouter);
   v1.use("/webhooks", webhookRouter);
   v1.use("/public", publicStoreRouter);
   v1.use("/invitations", invitationRouter);
