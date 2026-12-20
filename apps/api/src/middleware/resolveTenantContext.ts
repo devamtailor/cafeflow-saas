@@ -29,6 +29,9 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
       if (!org) {
         throw new NotFoundError("Organization not found", "ORG_NOT_FOUND");
       }
+      if (org.status === "suspended" && !req.auth.isPlatformAdmin) {
+        throw new ForbiddenError("Organization is currently suspended", "ORG_SUSPENDED");
+      }
 
       const storeId = typeof req.params.storeId === "string" ? req.params.storeId : undefined;
       if (options.requireStore && (!storeId || !mongoose.Types.ObjectId.isValid(storeId))) {

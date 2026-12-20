@@ -1,6 +1,12 @@
 import mongoose, { type ClientSession } from "mongoose";
+import { env } from "../config/env.js";
+import { ServiceUnavailableError } from "../shared/errors.js";
 
 let supportsTransactionsCache: boolean | null = null;
+
+export function resetTransactionSupportCache() {
+  supportsTransactionsCache = null;
+}
 
 async function checkTransactionSupport(): Promise<boolean> {
   if (supportsTransactionsCache !== null) return supportsTransactionsCache;
@@ -18,13 +24,21 @@ async function checkTransactionSupport(): Promise<boolean> {
 
 /**
  * Executes work inside a MongoDB ACID transaction when connected to a Replica Set.
- * On standalone local MongoDB instances, executes directly while preserving interface compatibility.
+ * In production (or when requireTransaction=true), FAILS CLOSED with 503 if replica-set
+ * transactions are unavailable — never silently downgrading atomic financial/inventory writes.
  */
 export async function withTransaction<T>(
-  fn: (session: ClientSession | null) => Promise<T>
+  fn: (session: ClientSession | null) => Promise<T>,
+  options: { requireTransaction?: boolean } = {}
 ): Promise<T> {
   const canTransact = await checkTransactionSupport();
   if (!canTransact) {
+    if (env.NODE_ENV === "production" || options.requireTransaction) {
+      throw new ServiceUnavailableError(
+        "Atomic MongoDB Replica Set transactions are required but unavailable.",
+        "ATOMIC_TRANSACTIONS_UNAVAILABLE"
+      );
+    }
     return fn(null);
   }
 

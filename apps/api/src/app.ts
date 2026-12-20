@@ -9,6 +9,7 @@ import { globalRateLimiter } from "./middleware/rateLimit.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { isDatabaseReady } from "./database/connection.js";
 import { sendSuccess } from "./shared/response.js";
+import { ForbiddenError } from "./shared/errors.js";
 import { authRouter, meRouter } from "./modules/auth/auth.routes.js";
 import { orgRouter, invitationRouter } from "./modules/organizations/organization.routes.js";
 import { storeProfileRouter } from "./modules/storeProfiles/storeProfile.routes.js";
@@ -42,7 +43,7 @@ export function createApp() {
         if (!origin || allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
-        return callback(new Error("CORS origin not permitted"));
+        return callback(new ForbiddenError("Cross-site origin not permitted", "CSRF_ORIGIN_MISMATCH"));
       },
       credentials: true,
     })

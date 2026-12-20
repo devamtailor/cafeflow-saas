@@ -7,6 +7,7 @@ import { validateRequest } from "../../middleware/validateRequest.js";
 import { sendSuccess } from "../../shared/response.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../../shared/errors.js";
 import { StoreModel } from "../stores/store.model.js";
+import { OrganizationModel } from "../organizations/organization.model.js";
 import { StoreProfileModel, StoreSettingsModel } from "../storeProfiles/storeProfile.model.js";
 import { CategoryModel, ProductModel } from "../menu/menu.model.js";
 import { QrCodeModel, TableModel } from "../tables/table.model.js";
@@ -21,6 +22,8 @@ publicStoreRouter.get("/stores/:storeSlug", async (req, res, next) => {
     const slug = String(req.params.storeSlug || "").trim().toLowerCase();
     const store = await StoreModel.findOne({ slug, status: "active" }).lean();
     if (!store) throw new NotFoundError("Storefront not found", "STOREFRONT_NOT_FOUND");
+    const org = await OrganizationModel.findOne({ _id: store.organizationId, status: "active" }).lean();
+    if (!org) throw new NotFoundError("Storefront is currently unavailable", "STOREFRONT_UNAVAILABLE");
 
     const [profile, settings, categories, products] = await Promise.all([
       StoreProfileModel.findOne({ organizationId: store.organizationId, storeId: store._id }).lean(),
@@ -152,6 +155,8 @@ publicStoreRouter.post(
       const slug = String(req.params.storeSlug || "").trim().toLowerCase();
       const store = await StoreModel.findOne({ slug, status: "active" }).lean();
       if (!store) throw new NotFoundError("Storefront not found");
+      const org = await OrganizationModel.findOne({ _id: store.organizationId, status: "active" }).lean();
+      if (!org) throw new NotFoundError("Storefront is currently unavailable", "STOREFRONT_UNAVAILABLE");
 
       const idempotencyKey = req.header("idempotency-key")?.trim() || undefined;
       const result = await placeStoreOrder({

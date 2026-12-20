@@ -8,6 +8,7 @@ import { resolveTenantContext } from "../../middleware/resolveTenantContext.js";
 import { requirePermission } from "../../middleware/requirePermission.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { scopeFilter } from "../../database/scope.js";
+import { withTransaction } from "../../database/transaction.js";
 import { sendSuccess } from "../../shared/response.js";
 import { NotFoundError, UnauthorizedError, ValidationError } from "../../shared/errors.js";
 import { OrderModel, PaymentModel, RefundModel } from "../orders/order.model.js";
@@ -103,50 +104,78 @@ paymentRouter.post(
   }),
   async (req, res, next) => {
     try {
-      const [order, payment] = await Promise.all([
-        OrderModel.findOne(scopeFilter(req.tenant!, { _id: String(req.params.orderId) })),
-        PaymentModel.findOne(
-          scopeFilter(req.tenant!, { _id: req.body.paymentId, orderId: String(req.params.orderId), status: "captured" })
-        ),
-      ]);
-      if (!order) throw new NotFoundError("Order not found");
-      if (!payment) throw new NotFoundError("Captured payment not found for this order");
+      const result = await withTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const order = await OrderModel.findOne(
+          scopeFilter(req.tenant!, { _id: String(req.params.orderId) }),
+          null,
+          opts
+        );
+        if (!order) throw new NotFoundError("Order not found");
 
-      const priorRefunds = await RefundModel.find(
-        scopeFilter(req.tenant!, { paymentId: payment._id, status: "processed" })
-      ).lean();
-      const alreadyRefunded = priorRefunds.reduce((s, r) => s + r.amountMinor, 0);
+        // Atomic concurrency-safe balance reservation: prevents concurrent over-refunding!
+        const updatedPayment = await PaymentModel.findOneAndUpdate(
+          scopeFilter(req.tenant!, {
+            _id: req.body.paymentId,
+            orderId: String(req.params.orderId),
+            status: "captured",
+            $expr: {
+              $lte: [
+                { $add: [{ $ifNull: ["$refundedMinor", 0] }, req.body.amountMinor] },
+                "$amountMinor",
+              ],
+            },
+          }),
+          { $inc: { refundedMinor: req.body.amountMinor } },
+          { new: true, ...opts }
+        );
 
-      if (alreadyRefunded + req.body.amountMinor > payment.amountMinor) {
-        throw new ValidationError("Refund amount exceeds captured payment balance");
-      }
+        if (!updatedPayment) {
+          const exists = await PaymentModel.findOne(
+            scopeFilter(req.tenant!, {
+              _id: req.body.paymentId,
+              orderId: String(req.params.orderId),
+              status: "captured",
+            }),
+            null,
+            opts
+          ).lean();
+          if (!exists) throw new NotFoundError("Captured payment not found for this order");
+          throw new ValidationError("Refund amount exceeds captured payment balance");
+        }
 
-      const refund = await RefundModel.create(
-        scopeFilter(req.tenant!, {
-          orderId: order._id,
-          paymentId: payment._id,
-          amountMinor: req.body.amountMinor,
-          reason: req.body.reason,
-          status: "processed",
-          issuedBy: req.tenant!.userId,
-        })
-      );
+        const [refund] = await RefundModel.create(
+          [
+            scopeFilter(req.tenant!, {
+              orderId: order._id,
+              paymentId: updatedPayment._id,
+              amountMinor: req.body.amountMinor,
+              reason: req.body.reason,
+              status: "processed",
+              issuedBy: req.tenant!.userId,
+            }),
+          ],
+          opts
+        );
 
-      order.paymentStatus = "refunded";
-      await order.save();
+        order.paymentStatus = "refunded";
+        await order.save(opts);
 
-      await recordAuditLog({
-        organizationId: req.tenant!.orgId,
-        storeId: req.tenant!.storeId,
-        actorUserId: req.tenant!.userId,
-        action: "REFUND_ISSUED",
-        targetType: "Refund",
-        targetId: refund._id.toString(),
-        afterDiff: { orderId: order._id.toString(), amountMinor: refund.amountMinor, reason: refund.reason },
-        requestId: req.requestId,
+        await recordAuditLog({
+          organizationId: req.tenant!.orgId,
+          storeId: req.tenant!.storeId,
+          actorUserId: req.tenant!.userId,
+          action: "REFUND_ISSUED",
+          targetType: "Refund",
+          targetId: refund!._id.toString(),
+          afterDiff: { orderId: order._id.toString(), amountMinor: refund!.amountMinor, reason: refund!.reason },
+          requestId: req.requestId,
+        });
+
+        return { refund: refund!, orderPaymentStatus: order.paymentStatus };
       });
 
-      return sendSuccess(res, { refund, orderPaymentStatus: order.paymentStatus }, 201);
+      return sendSuccess(res, result, 201);
     } catch (err) {
       next(err);
     }

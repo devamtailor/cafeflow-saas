@@ -151,6 +151,7 @@ export interface IPayment extends Document {
   orderId: mongoose.Types.ObjectId;
   method: PaymentMethod;
   amountMinor: number;
+  refundedMinor: number;
   status: "pending" | "captured" | "failed";
   provider: string;
   externalRef?: string;
@@ -165,6 +166,7 @@ const paymentSchema = new Schema<IPayment>(
     orderId: { type: Schema.Types.ObjectId, ref: "Order", required: true, index: true },
     method: { type: String, enum: PAYMENT_METHODS, required: true },
     amountMinor: { type: Number, required: true, min: 0 },
+    refundedMinor: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ["pending", "captured", "failed"], default: "pending" },
     provider: { type: String, default: "manual" },
     externalRef: { type: String, default: "" },

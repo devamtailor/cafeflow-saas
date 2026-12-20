@@ -82,20 +82,31 @@ inventoryRouter.post(
     try {
       const result = await withTransaction(async (session) => {
         const opts = session ? { session } : {};
-        const item = await InventoryItemModel.findOne(
-          scopeFilter(req.tenant!, { _id: req.body.inventoryItemId }),
-          null,
-          opts
-        );
-        if (!item) throw new NotFoundError("Inventory item not found in this store");
+        const delta = req.body.deltaQty as number;
 
-        const nextBalance = item.currentQty + req.body.deltaQty;
-        if (nextBalance < 0) {
+        // Atomic conditional $inc prevents concurrent negative stock race conditions!
+        const query = scopeFilter(req.tenant!, {
+          _id: req.body.inventoryItemId,
+          ...(delta < 0 ? { currentQty: { $gte: Math.abs(delta) } } : {}),
+        });
+
+        const item = await InventoryItemModel.findOneAndUpdate(
+          query,
+          { $inc: { currentQty: delta } },
+          { new: true, ...opts }
+        );
+
+        if (!item) {
+          const exists = await InventoryItemModel.findOne(
+            scopeFilter(req.tenant!, { _id: req.body.inventoryItemId }),
+            null,
+            opts
+          ).lean();
+          if (!exists) throw new NotFoundError("Inventory item not found in this store");
           throw new ValidationError("Insufficient stock balance for this movement");
         }
 
-        item.currentQty = nextBalance;
-        await item.save(opts);
+        const nextBalance = item.currentQty;
 
         const [movement] = await StockMovementModel.create(
           [
@@ -225,36 +236,49 @@ inventoryRouter.patch(
   requirePermission("inventory:manage"),
   async (req, res, next) => {
     try {
-      const po = await PurchaseOrderModel.findOne(
-        scopeFilter(req.tenant!, { _id: String(req.params.poId) })
-      );
-      if (!po) throw new NotFoundError("Purchase order not found");
-      if (po.status === "received") throw new ValidationError("Purchase order already received");
-
-      for (const line of po.items) {
-        const item = await InventoryItemModel.findOne(
-          scopeFilter(req.tenant!, { _id: line.inventoryItemId })
+      const po = await withTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        // Atomic status claim prevents concurrent double-receipt of the same PO!
+        const claimed = await PurchaseOrderModel.findOneAndUpdate(
+          scopeFilter(req.tenant!, { _id: String(req.params.poId), status: "ordered" }),
+          { $set: { status: "received", receivedAt: new Date() } },
+          { new: true, ...opts }
         );
-        if (item) {
-          item.currentQty += line.quantity;
-          await item.save();
-          await StockMovementModel.create(
-            scopeFilter(req.tenant!, {
-              inventoryItemId: item._id,
-              deltaQty: line.quantity,
-              balanceAfter: item.currentQty,
-              reason: "purchase",
-              note: `Received PO ${po._id.toString()}`,
-              refId: po._id.toString(),
-              actorUserId: req.tenant!.userId,
-            })
-          );
+        if (!claimed) {
+          const exists = await PurchaseOrderModel.findOne(
+            scopeFilter(req.tenant!, { _id: String(req.params.poId) }),
+            null,
+            opts
+          ).lean();
+          if (!exists) throw new NotFoundError("Purchase order not found");
+          throw new ValidationError("Purchase order already received or cancelled");
         }
-      }
 
-      po.status = "received";
-      po.receivedAt = new Date();
-      await po.save();
+        for (const line of claimed.items) {
+          const updatedItem = await InventoryItemModel.findOneAndUpdate(
+            scopeFilter(req.tenant!, { _id: line.inventoryItemId }),
+            { $inc: { currentQty: line.quantity } },
+            { new: true, ...opts }
+          );
+          if (updatedItem) {
+            await StockMovementModel.create(
+              [
+                scopeFilter(req.tenant!, {
+                  inventoryItemId: updatedItem._id,
+                  deltaQty: line.quantity,
+                  balanceAfter: updatedItem.currentQty,
+                  reason: "purchase",
+                  note: `Received PO ${claimed._id.toString()}`,
+                  refId: claimed._id.toString(),
+                  actorUserId: req.tenant!.userId,
+                }),
+              ],
+              opts
+            );
+          }
+        }
+        return claimed;
+      });
 
       return sendSuccess(res, { purchaseOrder: po });
     } catch (err) {

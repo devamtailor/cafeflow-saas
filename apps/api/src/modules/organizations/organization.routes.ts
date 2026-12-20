@@ -8,6 +8,7 @@ import { validateRequest } from "../../middleware/validateRequest.js";
 import { sendSuccess } from "../../shared/response.js";
 import * as orgService from "./organization.service.js";
 import { StoreModel } from "../stores/store.model.js";
+import { StoreMembershipModel } from "../memberships/membership.model.js";
 import { ConflictError, NotFoundError } from "../../shared/errors.js";
 import { recordAuditLog } from "../auditLogs/auditLog.model.js";
 import { assertStoreCreationEntitlement } from "../subscriptions/entitlement.service.js";
@@ -155,12 +156,28 @@ orgRouter.get(
   requirePermission("store:read"),
   async (req, res, next) => {
     try {
-      const stores = await StoreModel.find({
+      const isOrgWide =
+        req.tenant!.isPlatformAdmin ||
+        req.tenant!.orgRole === "org_owner" ||
+        req.tenant!.orgRole === "org_admin";
+
+      const filter: Record<string, unknown> = {
         organizationId: req.tenant!.orgId,
         status: { $ne: "archived" },
-      })
-        .sort({ createdAt: 1 })
-        .lean();
+      };
+
+      if (!isOrgWide) {
+        const assigned = await StoreMembershipModel.find({
+          organizationId: req.tenant!.orgId,
+          userId: req.tenant!.userId,
+          status: "active",
+        })
+          .select("storeId")
+          .lean();
+        filter._id = { $in: assigned.map((a) => a.storeId) };
+      }
+
+      const stores = await StoreModel.find(filter).sort({ createdAt: 1 }).lean();
       return sendSuccess(res, { stores });
     } catch (err) {
       next(err);

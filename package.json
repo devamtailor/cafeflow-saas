@@ -12,5 +12,8 @@
     "test:api": "pnpm --filter @cafeflow/api test",
     "test:web": "pnpm --filter @cafeflow/web test",
     "seed": "pnpm --filter @cafeflow/api seed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

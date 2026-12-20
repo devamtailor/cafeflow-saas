@@ -73,6 +73,18 @@ export async function placeStoreOrder(params: {
     storeId: params.storeId,
   }).lean();
 
+  if (settings) {
+    if (params.channel === "dine_in" && !settings.acceptingDineIn) {
+      throw new ValidationError("Dine-in ordering is currently paused for this store");
+    }
+    if (params.channel === "takeaway" && !settings.acceptingTakeaway) {
+      throw new ValidationError("Takeaway ordering is currently paused for this store");
+    }
+    if (params.channel === "delivery" && !settings.acceptingDelivery) {
+      throw new ValidationError("Delivery ordering is currently paused for this store");
+    }
+  }
+
   // 2. Channel-specific validation
   let resolvedTableId: mongoose.Types.ObjectId | null = null;
   let tableCodeSnapshot: string | null = null;
@@ -220,6 +232,13 @@ export async function placeStoreOrder(params: {
 
   const deliveryFeeMinor =
     params.channel === "delivery" ? (settings?.deliveryFeeMinor ?? 4000) : 0;
+  if (
+    params.channel === "delivery" &&
+    settings?.minDeliveryOrderMinor &&
+    subtotalMinor < settings.minDeliveryOrderMinor
+  ) {
+    throw new ValidationError("Order subtotal is below minimum delivery order amount");
+  }
   const totalMinor = clampNonNegative(subtotalMinor - discountMinor + taxMinor + deliveryFeeMinor);
 
   const prefix = settings?.orderNumberPrefix || "CF";

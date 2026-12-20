@@ -28,16 +28,24 @@ export function Button({
 export function Input({
   label,
   error,
+  id,
   className = "",
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   label?: string;
   error?: string;
 }) {
+  const generatedId = React.useId();
+  const inputId = id || generatedId;
   return (
     <div className="space-y-1">
-      {label && <label className="block text-xs font-semibold text-ink">{label}</label>}
+      {label && (
+        <label htmlFor={inputId} className="block text-xs font-semibold text-ink">
+          {label}
+        </label>
+      )}
       <input
+        id={inputId}
         className={`w-full h-9 px-3 rounded-lg border bg-surface text-sm text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-espresso/20 focus:border-espresso ${
           error ? "border-red-600" : "border-border"
         } ${className}`}
@@ -51,6 +59,7 @@ export function Input({
 export function Select({
   label,
   error,
+  id,
   className = "",
   children,
   ...props
@@ -58,10 +67,17 @@ export function Select({
   label?: string;
   error?: string;
 }) {
+  const generatedId = React.useId();
+  const selectId = id || generatedId;
   return (
     <div className="space-y-1">
-      {label && <label className="block text-xs font-semibold text-ink">{label}</label>}
+      {label && (
+        <label htmlFor={selectId} className="block text-xs font-semibold text-ink">
+          {label}
+        </label>
+      )}
       <select
+        id={selectId}
         className={`w-full h-9 px-3 rounded-lg border bg-surface text-sm text-ink focus:outline-none focus:ring-2 focus:ring-espresso/20 focus:border-espresso ${
           error ? "border-red-600" : "border-border"
         } ${className}`}

@@ -1,6 +1,8 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { loginSchema, registerSchema } from "@cafeflow/contracts";
+import { env } from "../../config/env.js";
+import { ForbiddenError } from "../../shared/errors.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { authRateLimiter } from "../../middleware/rateLimit.js";
 import { authenticate } from "../../middleware/authenticate.js";
@@ -9,6 +11,18 @@ import * as authService from "./auth.service.js";
 import { UserModel } from "../users/user.model.js";
 
 export const authRouter = Router();
+
+const allowedOrigins = env.CORS_ALLOWED_ORIGINS.split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+function verifyCsrfOrigin(req: Request, _res: Response, next: NextFunction) {
+  const origin = req.header("origin");
+  if (origin && !allowedOrigins.includes(origin)) {
+    return next(new ForbiddenError("Cross-site request origin not permitted", "CSRF_ORIGIN_MISMATCH"));
+  }
+  return next();
+}
 
 authRouter.post(
   "/register",
@@ -59,7 +73,7 @@ authRouter.post(
   }
 );
 
-authRouter.post("/refresh", async (req, res, next) => {
+authRouter.post("/refresh", verifyCsrfOrigin, async (req, res, next) => {
   try {
     const rawCookie = req.cookies?.[authService.REFRESH_COOKIE_NAME];
     const result = await authService.refreshSession(rawCookie, {
@@ -78,7 +92,7 @@ authRouter.post("/refresh", async (req, res, next) => {
   }
 });
 
-authRouter.post("/logout", async (req, res, next) => {
+authRouter.post("/logout", verifyCsrfOrigin, async (req, res, next) => {
   try {
     const rawCookie = req.cookies?.[authService.REFRESH_COOKIE_NAME];
     await authService.logoutSession(rawCookie, req.auth?.sessionId);
