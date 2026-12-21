@@ -2,15 +2,15 @@
 
 | Item | Status | Location / Notes |
 |---|---|---|
-| Clean-room independent MERN + TS repository | **DONE** | https://github.com/devamtailor/cafeflow-saas (`main`) |
-| Typecheck, Build, Unit & Integration Tests (31 API + 1 Web) | **DONE** | `pnpm build && pnpm typecheck && pnpm test` |
-| MongoDB Replica Set (`rs0`) ACID commit & rollback proof | **DONE** | `apps/api/src/tests/replica-set-transactions.test.ts` (4/4 PASS) |
-| Live Chromium Playwright E2E journeys | **DONE** | `e2e/journeys.spec.ts` (3/3 PASS) |
-| GitHub Actions CI workflow passing on `main` | **DONE** | `.github/workflows/ci.yml` (2/2 checks green on PR #1) |
-| 12 real application screenshots (local staging build) | **DONE** | `docs/submission/screenshots/01-*.png` – `12-*.png` |
-| Polished `README.md`, Architecture, Demo Access & Roadmap | **DONE** | `README.md`, `docs/submission/demo-access.md`, `limitations-and-roadmap.md` |
-| Secret & `.env` hygiene verified | **DONE** | Zero `.env` files or real credentials in Git |
-| Live Vercel + Railway + MongoDB Atlas deployment | **ACTION REQUIRED** | Authenticate Atlas, Railway, and Vercel; deploy per `docs/implementation/staging-deployment-runbook.md` & update `apps/web/vercel.json` |
-| 3–5 Genuine Code0 usage examples (`frigga.code0-2.3.5` installed) | **ACTION REQUIRED** | Run 3–5 prepared tasks in VS Code's Code0 extension & save evidence in `docs/submission/code0-examples/` |
-| 6 Genuine VS Code editor screenshots | **ACTION REQUIRED** | Capture `vscode-01`–`06` per `docs/submission/screenshots/vscode/README.md` |
-| Final submission email/portal send | **ACTION REQUIRED** | Insert live Vercel URL into `docs/submission/submission-message.md` and submit |
+| Clean-room independent MERN + TS repository | **DONE** | https://github.com/devamtailor/cafeflow-saas |
+| Typecheck, Build, Unit & Integration Tests (36 API + 1 Web) | **DONE** | `pnpm build && pnpm typecheck && pnpm test` (4 `rs0` tests skipped when `MONGO_REPLICA_URI` unset) |
+| MongoDB Replica Set (`rs0`) ACID commit & rollback proof | **DONE** | `replica-set-transactions.test.ts` (**4/4 PASS** on live local `rs0`) |
+| Live Chromium Playwright E2E journeys | **DONE** | `e2e/journeys.spec.ts` (**3/3 PASS**) |
+| Task 01, 02 & 03 centralized evidence packages | **DONE** | `docs/submission/evidence/01-*`, `02-*`, `03-*` |
+| 12 baseline Playwright screenshots + 5 task screenshots | **DONE** | `docs/submission/screenshots/` & `docs/submission/evidence/*/screenshots/` |
+| Polished `README.md`, Architecture, Demo Access, Walkthrough & Readiness Report | **DONE** | `README.md`, `docs/submission/final-submission-readiness-report.md` |
+| Secret & `.env` hygiene verified (legacy `CafeFlow/` untouched) | **DONE** | Zero `.env` files or real credentials in Git; legacy repo at `9c248df` |
+| Genuine CodeZero / Code0 examples (3–5 target) | **PARTIAL (1/3–5)** | **Example 01 captured** (9 genuine VS Code + Code0 PNGs in `docs/submission/screenshots/code0-examples/01-product-validation/`); capture 2–4 more genuine Code0 runs manually if required |
+| Commit & push Tasks 1–3 + evidence to GitHub `main` | **ACTION REQUIRED** | Awaiting explicit authorization to commit & push from branch `code0/cafeflow-order-payment-inventory-audit` / merge to `main` |
+| Live Vercel + Railway + MongoDB Atlas deployment | **ACTION REQUIRED** | Connect owner accounts & env secrets per `docs/implementation/staging-deployment-runbook.md` and update `apps/web/vercel.json` |
+| Final submission send | **ACTION REQUIRED** | Finalize `docs/submission/submission-message.md` and submit via Frigga Cloud Labs' official channel |

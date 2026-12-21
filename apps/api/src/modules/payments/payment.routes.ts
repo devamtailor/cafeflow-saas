@@ -49,43 +49,58 @@ paymentRouter.post(
   }),
   async (req, res, next) => {
     try {
-      const order = await OrderModel.findOne(
-        scopeFilter(req.tenant!, { _id: String(req.params.orderId) })
-      );
-      if (!order) throw new NotFoundError("Order not found in this store");
+      const result = await withTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const order = await OrderModel.findOne(
+          scopeFilter(req.tenant!, { _id: String(req.params.orderId) }),
+          null,
+          opts
+        );
+        if (!order) throw new NotFoundError("Order not found in this store");
+        if (order.orderStatus === "cancelled") {
+          throw new ValidationError("Cannot record payment for a cancelled order");
+        }
 
-      const payment = await PaymentModel.create(
-        scopeFilter(req.tenant!, {
-          orderId: order._id,
-          method: req.body.method,
-          amountMinor: req.body.amountMinor,
-          status: "captured",
-          provider: req.body.method === "online" ? "sandbox" : "manual",
-          externalRef: req.body.externalRef || "",
-          recordedBy: req.tenant!.userId,
-        })
-      );
+        const [payment] = await PaymentModel.create(
+          [
+            scopeFilter(req.tenant!, {
+              orderId: order._id,
+              method: req.body.method,
+              amountMinor: req.body.amountMinor,
+              status: "captured",
+              provider: req.body.method === "online" ? "sandbox" : "manual",
+              externalRef: req.body.externalRef || "",
+              recordedBy: req.tenant!.userId,
+            }),
+          ],
+          opts
+        );
 
-      const allCaptured = await PaymentModel.find(
-        scopeFilter(req.tenant!, { orderId: order._id, status: "captured" })
-      ).lean();
-      const totalPaid = allCaptured.reduce((s, p) => s + p.amountMinor, 0);
+        const allCaptured = await PaymentModel.find(
+          scopeFilter(req.tenant!, { orderId: order._id, status: "captured" }),
+          null,
+          opts
+        ).lean();
+        const totalPaid = allCaptured.reduce((s, p) => s + p.amountMinor, 0);
 
-      order.paymentStatus = totalPaid >= order.totalMinor ? "paid" : "partially_paid";
-      await order.save();
+        order.paymentStatus = totalPaid >= order.totalMinor ? "paid" : "partially_paid";
+        await order.save(opts);
 
-      await recordAuditLog({
-        organizationId: req.tenant!.orgId,
-        storeId: req.tenant!.storeId,
-        actorUserId: req.tenant!.userId,
-        action: "PAYMENT_RECORDED",
-        targetType: "Payment",
-        targetId: payment._id.toString(),
-        afterDiff: { orderId: order._id.toString(), method: payment.method, amountMinor: payment.amountMinor },
-        requestId: req.requestId,
+        await recordAuditLog({
+          organizationId: req.tenant!.orgId,
+          storeId: req.tenant!.storeId,
+          actorUserId: req.tenant!.userId,
+          action: "PAYMENT_RECORDED",
+          targetType: "Payment",
+          targetId: payment!._id.toString(),
+          afterDiff: { orderId: order._id.toString(), method: payment!.method, amountMinor: payment!.amountMinor },
+          requestId: req.requestId,
+        });
+
+        return { payment: payment!, orderPaymentStatus: order.paymentStatus };
       });
 
-      return sendSuccess(res, { payment, orderPaymentStatus: order.paymentStatus }, 201);
+      return sendSuccess(res, result, 201);
     } catch (err) {
       next(err);
     }
@@ -159,7 +174,20 @@ paymentRouter.post(
           opts
         );
 
-        order.paymentStatus = "refunded";
+        const allCaptured = await PaymentModel.find(
+          scopeFilter(req.tenant!, { orderId: order._id, status: "captured" }),
+          null,
+          opts
+        ).lean();
+        const totalCaptured = allCaptured.reduce((s, p) => s + p.amountMinor, 0);
+        const totalRefunded = allCaptured.reduce((s, p) => s + (p.refundedMinor || 0), 0);
+
+        order.paymentStatus =
+          totalRefunded >= totalCaptured
+            ? "refunded"
+            : totalCaptured - totalRefunded >= order.totalMinor
+              ? "paid"
+              : "partially_paid";
         await order.save(opts);
 
         await recordAuditLog({
@@ -246,33 +274,54 @@ webhookRouter.post("/payments/sandbox", async (req, res, next) => {
       throw new ValidationError("Missing required webhook fields");
     }
 
-    const already = await WebhookEventModel.findOne({ externalEventId: eventId }).lean();
-    if (already) {
-      return sendSuccess(res, { duplicate: true, eventId });
+    try {
+      await WebhookEventModel.create({
+        provider: "sandbox",
+        externalEventId: eventId,
+        eventType,
+      });
+    } catch (dupErr) {
+      if (
+        typeof dupErr === "object" &&
+        dupErr !== null &&
+        "code" in dupErr &&
+        (dupErr as { code?: number }).code === 11000
+      ) {
+        return sendSuccess(res, { duplicate: true, eventId });
+      }
+      throw dupErr;
     }
 
-    await WebhookEventModel.create({
-      provider: "sandbox",
-      externalEventId: eventId,
-      eventType,
-    });
-
     if (eventType === "payment.captured") {
-      const order = await OrderModel.findById(orderId);
-      if (order) {
-        await PaymentModel.create({
-          organizationId: order.organizationId,
-          storeId: order.storeId,
-          orderId: order._id,
-          method: "online",
-          amountMinor: amountMinor || order.totalMinor,
-          status: "captured",
-          provider: "sandbox",
-          externalRef: eventId,
-        });
-        order.paymentStatus = "paid";
-        await order.save();
-      }
+      await withTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const order = await OrderModel.findById(orderId, null, opts);
+        if (order && order.orderStatus !== "cancelled") {
+          await PaymentModel.create(
+            [
+              {
+                organizationId: order.organizationId,
+                storeId: order.storeId,
+                orderId: order._id,
+                method: "online",
+                amountMinor: amountMinor || order.totalMinor,
+                status: "captured",
+                provider: "sandbox",
+                externalRef: eventId,
+              },
+            ],
+            opts
+          );
+          const allCaptured = await PaymentModel.find(
+            { orderId: order._id, status: "captured" },
+            null,
+            opts
+          ).lean();
+          const totalPaid = allCaptured.reduce((s, p) => s + p.amountMinor, 0);
+          order.paymentStatus = totalPaid >= order.totalMinor ? "paid" : "partially_paid";
+          await order.save(opts);
+        }
+      });
     } else if (eventType === "payment.failed") {
       const order = await OrderModel.findById(orderId);
       if (order && order.paymentStatus !== "paid") {

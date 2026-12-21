@@ -22,24 +22,20 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
         throw new ValidationError("Valid organization ID is required in route");
       }
 
-      const org = await OrganizationModel.findOne({
-        _id: orgId,
-        status: { $ne: "archived" },
-      }).lean();
-      if (!org) {
-        throw new NotFoundError("Organization not found", "ORG_NOT_FOUND");
-      }
-      if (org.status === "suspended" && !req.auth.isPlatformAdmin) {
-        throw new ForbiddenError("Organization is currently suspended", "ORG_SUSPENDED");
-      }
-
       const storeId = typeof req.params.storeId === "string" ? req.params.storeId : undefined;
       if (options.requireStore && (!storeId || !mongoose.Types.ObjectId.isValid(storeId))) {
         throw new ValidationError("Valid store ID is required in route");
       }
 
-      // Platform admin bypass (still validates store belongs to org!)
+      // Platform admin bypass (still validates org & store existence!)
       if (req.auth.isPlatformAdmin) {
+        const org = await OrganizationModel.findOne({
+          _id: orgId,
+          status: { $ne: "archived" },
+        }).lean();
+        if (!org) {
+          throw new NotFoundError("Organization not found", "ORG_NOT_FOUND");
+        }
         if (storeId) {
           const store = await StoreModel.findOne({ _id: storeId, organizationId: orgId }).lean();
           if (!store) throw new NotFoundError("Store not found in this organization", "STORE_NOT_FOUND");
@@ -56,6 +52,8 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
         return next();
       }
 
+      // Verify active membership BEFORE querying OrganizationModel to prevent
+      // tenant existence & suspension-status enumeration by unauthorized users.
       const orgMembership = await OrganizationMembershipModel.findOne({
         organizationId: orgId,
         userId: req.auth.userId,
@@ -66,6 +64,17 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
         throw new ForbiddenError("You do not belong to this organization", "TENANT_ACCESS_DENIED");
       }
 
+      const org = await OrganizationModel.findOne({
+        _id: orgId,
+        status: { $ne: "archived" },
+      }).lean();
+      if (!org) {
+        throw new NotFoundError("Organization not found", "ORG_NOT_FOUND");
+      }
+      if (org.status === "suspended") {
+        throw new ForbiddenError("Organization is currently suspended", "ORG_SUSPENDED");
+      }
+
       const permissions = new Set<PermissionKey>(ROLE_PERMISSIONS[orgMembership.roleKey] || []);
       let storeRole: RoleKey | undefined;
 
@@ -73,20 +82,12 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
         if (!mongoose.Types.ObjectId.isValid(storeId)) {
           throw new ValidationError("Invalid store ID");
         }
-        const store = await StoreModel.findOne({
-          _id: storeId,
-          organizationId: orgId,
-          status: { $ne: "archived" },
-        }).lean();
-
-        if (!store) {
-          throw new NotFoundError("Store not found in this organization", "STORE_NOT_FOUND");
-        }
 
         const isOrgWideRole =
           orgMembership.roleKey === "org_owner" || orgMembership.roleKey === "org_admin";
 
         if (!isOrgWideRole) {
+          // Verify store membership BEFORE revealing whether storeId exists in this org
           const storeMembership = await StoreMembershipModel.findOne({
             organizationId: orgId,
             storeId,
@@ -105,6 +106,16 @@ export function resolveTenantContext(options: { requireStore?: boolean } = {}) {
           }
         } else {
           storeRole = orgMembership.roleKey;
+        }
+
+        const store = await StoreModel.findOne({
+          _id: storeId,
+          organizationId: orgId,
+          status: { $ne: "archived" },
+        }).lean();
+
+        if (!store) {
+          throw new NotFoundError("Store not found in this organization", "STORE_NOT_FOUND");
         }
       }
 

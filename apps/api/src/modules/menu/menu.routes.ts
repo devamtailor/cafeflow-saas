@@ -1,14 +1,14 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
-import { DIETARY_TAGS, slugSchema } from "@cafeflow/contracts";
+import { createProductSchema, slugSchema, updateProductSchema } from "@cafeflow/contracts";
 import { authenticate } from "../../middleware/authenticate.js";
 import { resolveTenantContext } from "../../middleware/resolveTenantContext.js";
 import { requirePermission } from "../../middleware/requirePermission.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { scopeFilter } from "../../database/scope.js";
 import { sendSuccess } from "../../shared/response.js";
-import { NotFoundError } from "../../shared/errors.js";
+import { NotFoundError, ValidationError } from "../../shared/errors.js";
 import { CategoryModel, DiscountModel, ProductModel, TaxModel } from "./menu.model.js";
 
 export const menuRouter = Router({ mergeParams: true });
@@ -88,25 +88,6 @@ menuRouter.delete("/categories/:categoryId", requirePermission("menu:write"), as
 });
 
 /* ---------------- PRODUCTS ---------------- */
-const createProductSchema = z.object({
-  categoryId: z.string().refine((v) => mongoose.Types.ObjectId.isValid(v), "Invalid categoryId"),
-  name: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(500).default(""),
-  sku: z.string().trim().max(40).default(""),
-  basePriceMinor: z.number().int().min(0),
-  imageUrl: z.string().trim().max(500).default(""),
-  dietaryTags: z.array(z.enum(DIETARY_TAGS)).default(["veg"]),
-  prepTimeMins: z.number().int().min(1).max(180).default(10),
-  isAvailable: z.boolean().default(true),
-  isPublished: z.boolean().default(true),
-  variants: z
-    .array(z.object({ name: z.string().trim().min(1), priceDeltaMinor: z.number().int() }))
-    .default([]),
-  addons: z
-    .array(z.object({ name: z.string().trim().min(1), priceMinor: z.number().int().min(0) }))
-    .default([]),
-});
-
 menuRouter.get("/products", requirePermission("menu:read"), async (req, res, next) => {
   try {
     const products = await ProductModel.find(scopeFilter(req.tenant!, { deletedAt: null }))
@@ -142,22 +123,42 @@ menuRouter.post(
 menuRouter.patch(
   "/products/:productId",
   requirePermission("menu:write"),
-  validateRequest({ body: createProductSchema.partial() }),
+  validateRequest({ body: updateProductSchema }),
   async (req, res, next) => {
     try {
+      const productId = String(req.params.productId || "");
+      if (!mongoose.Types.ObjectId.isValid(productId)) {
+        throw new ValidationError("Invalid productId");
+      }
+
+      const existing = await ProductModel.findOne(
+        scopeFilter(req.tenant!, { _id: productId, deletedAt: null })
+      );
+      if (!existing) throw new NotFoundError("Product not found");
+
       if (req.body.categoryId) {
         const cat = await CategoryModel.findOne(
           scopeFilter(req.tenant!, { _id: req.body.categoryId, deletedAt: null })
         ).lean();
         if (!cat) throw new NotFoundError("Category not found in this store");
       }
-      const product = await ProductModel.findOneAndUpdate(
-        scopeFilter(req.tenant!, { _id: String(req.params.productId), deletedAt: null }),
-        { $set: req.body },
-        { new: true }
-      );
-      if (!product) throw new NotFoundError("Product not found");
-      return sendSuccess(res, { product });
+
+      const effectiveBasePrice = req.body.basePriceMinor ?? existing.basePriceMinor;
+      const effectiveVariants = (req.body.variants ?? existing.variants) as {
+        name: string;
+        priceDeltaMinor: number;
+      }[];
+      for (const v of effectiveVariants) {
+        if (effectiveBasePrice + v.priceDeltaMinor < 0) {
+          throw new ValidationError(
+            `Variant "${v.name}" would result in a negative effective price`
+          );
+        }
+      }
+
+      Object.assign(existing, req.body);
+      await existing.save();
+      return sendSuccess(res, { product: existing });
     } catch (err) {
       next(err);
     }

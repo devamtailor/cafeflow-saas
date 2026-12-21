@@ -1,0 +1,24 @@
+
+ RUN  v3.2.7 /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/apps/api
+
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 3: CSRF Origin check blocks cross-site /auth/refresh and /auth/logout 1ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 2: Store-scoped Waiter listing /orgs/:orgId/stores sees ONLY assigned Branch 1 4ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 4: Concurrent refund race condition is prevented (only 1 of 2 full refunds succeeds) 60ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 5: Concurrent stock debit & PO double-receive race conditions are prevented 101ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 6: withTransaction({ requireTransaction: true }) fails closed on standalone MongoDB 1ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Audit 2: Suspended organization blocks staff API & public storefront immediately 4ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Non-member receives identical 403 TENANT_ACCESS_DENIED for nonexistent, active, and suspended orgs (no existence oracle) 407ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Cross-tenant inventoryItemId injection in Purchase Order creation is rejected (404) 452ms
+ ✓ src/tests/audit-readiness.test.ts > Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Org Admin cannot demote Org Owner or modify their own membership (403) 417ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Registers, verifies email, logs in, and rejects mass-assignment of isPlatformAdmin 1453ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Creates Organization A (2 stores) and Organization B (1 store) and invites Waiter A to Store A1 only 29ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Isolation 1 & 2: Org A cannot read or modify Org B records 6ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Isolation 3 & 4: Store-scoped Waiter A can read Store A1, is blocked from Store A2, and blocked from owner actions 9ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Isolation 6 & 7: Public unauthenticated users cannot access private orgs; workspaces only return authorized orgs 4ms
+ ✓ src/tests/phase1-security.test.ts > Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Refresh token rotation works and refresh-token reuse revokes the entire token family 7ms
+
+ Test Files  2 passed (2)
+      Tests  15 passed (15)
+   Start at  15:59:47
+   Duration  5.12s (transform 105ms, setup 0ms, collect 493ms, tests 4.48s, environment 0ms, prepare 44ms)
+

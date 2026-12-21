@@ -1,0 +1,464 @@
+diff --git a/apps/api/src/modules/menu/menu.routes.ts b/apps/api/src/modules/menu/menu.routes.ts
+index a78b318..434fcc7 100644
+--- a/apps/api/src/modules/menu/menu.routes.ts
++++ b/apps/api/src/modules/menu/menu.routes.ts
+@@ -1,14 +1,14 @@
+ import { Router } from "express";
+ import mongoose from "mongoose";
+ import { z } from "zod";
+-import { DIETARY_TAGS, slugSchema } from "@cafeflow/contracts";
++import { createProductSchema, slugSchema, updateProductSchema } from "@cafeflow/contracts";
+ import { authenticate } from "../../middleware/authenticate.js";
+ import { resolveTenantContext } from "../../middleware/resolveTenantContext.js";
+ import { requirePermission } from "../../middleware/requirePermission.js";
+ import { validateRequest } from "../../middleware/validateRequest.js";
+ import { scopeFilter } from "../../database/scope.js";
+ import { sendSuccess } from "../../shared/response.js";
+-import { NotFoundError } from "../../shared/errors.js";
++import { NotFoundError, ValidationError } from "../../shared/errors.js";
+ import { CategoryModel, DiscountModel, ProductModel, TaxModel } from "./menu.model.js";
+ 
+ export const menuRouter = Router({ mergeParams: true });
+@@ -88,25 +88,6 @@ menuRouter.delete("/categories/:categoryId", requirePermission("menu:write"), as
+ });
+ 
+ /* ---------------- PRODUCTS ---------------- */
+-const createProductSchema = z.object({
+-  categoryId: z.string().refine((v) => mongoose.Types.ObjectId.isValid(v), "Invalid categoryId"),
+-  name: z.string().trim().min(1).max(120),
+-  description: z.string().trim().max(500).default(""),
+-  sku: z.string().trim().max(40).default(""),
+-  basePriceMinor: z.number().int().min(0),
+-  imageUrl: z.string().trim().max(500).default(""),
+-  dietaryTags: z.array(z.enum(DIETARY_TAGS)).default(["veg"]),
+-  prepTimeMins: z.number().int().min(1).max(180).default(10),
+-  isAvailable: z.boolean().default(true),
+-  isPublished: z.boolean().default(true),
+-  variants: z
+-    .array(z.object({ name: z.string().trim().min(1), priceDeltaMinor: z.number().int() }))
+-    .default([]),
+-  addons: z
+-    .array(z.object({ name: z.string().trim().min(1), priceMinor: z.number().int().min(0) }))
+-    .default([]),
+-});
+-
+ menuRouter.get("/products", requirePermission("menu:read"), async (req, res, next) => {
+   try {
+     const products = await ProductModel.find(scopeFilter(req.tenant!, { deletedAt: null }))
+@@ -142,22 +123,42 @@ menuRouter.post(
+ menuRouter.patch(
+   "/products/:productId",
+   requirePermission("menu:write"),
+-  validateRequest({ body: createProductSchema.partial() }),
++  validateRequest({ body: updateProductSchema }),
+   async (req, res, next) => {
+     try {
++      const productId = String(req.params.productId || "");
++      if (!mongoose.Types.ObjectId.isValid(productId)) {
++        throw new ValidationError("Invalid productId");
++      }
++
++      const existing = await ProductModel.findOne(
++        scopeFilter(req.tenant!, { _id: productId, deletedAt: null })
++      );
++      if (!existing) throw new NotFoundError("Product not found");
++
+       if (req.body.categoryId) {
+         const cat = await CategoryModel.findOne(
+           scopeFilter(req.tenant!, { _id: req.body.categoryId, deletedAt: null })
+         ).lean();
+         if (!cat) throw new NotFoundError("Category not found in this store");
+       }
+-      const product = await ProductModel.findOneAndUpdate(
+-        scopeFilter(req.tenant!, { _id: String(req.params.productId), deletedAt: null }),
+-        { $set: req.body },
+-        { new: true }
+-      );
+-      if (!product) throw new NotFoundError("Product not found");
+-      return sendSuccess(res, { product });
++
++      const effectiveBasePrice = req.body.basePriceMinor ?? existing.basePriceMinor;
++      const effectiveVariants = (req.body.variants ?? existing.variants) as {
++        name: string;
++        priceDeltaMinor: number;
++      }[];
++      for (const v of effectiveVariants) {
++        if (effectiveBasePrice + v.priceDeltaMinor < 0) {
++          throw new ValidationError(
++            `Variant "${v.name}" would result in a negative effective price`
++          );
++        }
++      }
++
++      Object.assign(existing, req.body);
++      await existing.save();
++      return sendSuccess(res, { product: existing });
+     } catch (err) {
+       next(err);
+     }
+diff --git a/apps/api/src/tests/phase2-menu.test.ts b/apps/api/src/tests/phase2-menu.test.ts
+index 9f7332d..a9c198d 100644
+--- a/apps/api/src/tests/phase2-menu.test.ts
++++ b/apps/api/src/tests/phase2-menu.test.ts
+@@ -99,4 +99,119 @@ describe("Phase 2 — Store Profiles, Branding, Menu, Taxes, Discounts & Cross-T
+     expect(prod.body.data.product.variants).toHaveLength(1);
+     expect(prod.body.data.product.addons).toHaveLength(1);
+   });
++
++  it("Rejects invalid product create/update payloads (empty name, negative price, negative variant effective price, duplicate names, empty PATCH, invalid IDs)", async () => {
++    const catsRes = await request(app)
++      .get(`/api/v1/orgs/${orgA}/stores/${storeA}/categories`)
++      .set("Authorization", `Bearer ${tokenA}`);
++    const catAId = catsRes.body.data.categories[0]._id;
++
++    // 1. Whitespace-only name -> 400
++    const emptyName = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ categoryId: catAId, name: "   ", basePriceMinor: 10000 });
++    expect(emptyName.status).toBe(400);
++
++    // 2. Negative & float basePriceMinor -> 400
++    const negPrice = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ categoryId: catAId, name: "Negative Latte", basePriceMinor: -500 });
++    expect(negPrice.status).toBe(400);
++
++    const floatPrice = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ categoryId: catAId, name: "Float Latte", basePriceMinor: 199.5 });
++    expect(floatPrice.status).toBe(400);
++
++    // 3. Missing or malformed categoryId -> 400
++    const badCat = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ categoryId: "not-an-objectid", name: "Bad Cat", basePriceMinor: 10000 });
++    expect(badCat.status).toBe(400);
++
++    // 4. Variant driving effective price negative -> 400
++    const negVariant = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({
++        categoryId: catAId,
++        name: "Discounted Espresso",
++        basePriceMinor: 10000,
++        variants: [{ name: "Half Cup", priceDeltaMinor: -15000 }],
++      });
++    expect(negVariant.status).toBe(400);
++
++    // 5. Duplicate variant & add-on names (case-insensitive) -> 400
++    const dupVariant = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({
++        categoryId: catAId,
++        name: "Mocha",
++        basePriceMinor: 20000,
++        variants: [
++          { name: "Large", priceDeltaMinor: 3000 },
++          { name: "large", priceDeltaMinor: 4000 },
++        ],
++      });
++    expect(dupVariant.status).toBe(400);
++
++    const negAddon = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({
++        categoryId: catAId,
++        name: "Mocha",
++        basePriceMinor: 20000,
++        addons: [{ name: "Syrup", priceMinor: -100 }],
++      });
++    expect(negAddon.status).toBe(400);
++
++    // 6. Create valid product, then test PATCH validations
++    const created = await request(app)
++      .post(`/api/v1/orgs/${orgA}/stores/${storeA}/products`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({
++        categoryId: catAId,
++        name: "Cortado",
++        basePriceMinor: 15000,
++        variants: [{ name: "Small", priceDeltaMinor: -5000 }],
++      });
++    expect(created.status).toBe(201);
++    const productId = created.body.data.product._id;
++
++    // Empty PATCH body -> 400
++    const emptyPatch = await request(app)
++      .patch(`/api/v1/orgs/${orgA}/stores/${storeA}/products/${productId}`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({});
++    expect(emptyPatch.status).toBe(400);
++
++    // Invalid productId param -> 400
++    const badProdId = await request(app)
++      .patch(`/api/v1/orgs/${orgA}/stores/${storeA}/products/invalid-id`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ name: "Updated" });
++    expect(badProdId.status).toBe(400);
++
++    // Lowering basePriceMinor below existing negative variant delta -> 400
++    const patchNegEffective = await request(app)
++      .patch(`/api/v1/orgs/${orgA}/stores/${storeA}/products/${productId}`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ basePriceMinor: 3000 });
++    expect(patchNegEffective.status).toBe(400);
++
++    // Valid PATCH -> 200
++    const validPatch = await request(app)
++      .patch(`/api/v1/orgs/${orgA}/stores/${storeA}/products/${productId}`)
++      .set("Authorization", `Bearer ${tokenA}`)
++      .send({ basePriceMinor: 18000, name: "Hazelnut Cortado" });
++    expect(validPatch.status).toBe(200);
++    expect(validPatch.body.data.product.name).toBe("Hazelnut Cortado");
++    expect(validPatch.body.data.product.basePriceMinor).toBe(18000);
++  });
+ });
+diff --git a/apps/web/src/features/store/StoreWorkspacePages.tsx b/apps/web/src/features/store/StoreWorkspacePages.tsx
+index 769c99c..8025734 100644
+--- a/apps/web/src/features/store/StoreWorkspacePages.tsx
++++ b/apps/web/src/features/store/StoreWorkspacePages.tsx
+@@ -166,6 +166,7 @@ export function StoreMenuPage() {
+   const [prodName, setProdName] = useState("");
+   const [prodPrice, setProdPrice] = useState("200");
+   const [selectedCat, setSelectedCat] = useState("");
++  const [formError, setFormError] = useState<string | null>(null);
+ 
+   const catsQuery = useQuery({
+     queryKey: ["store", orgId, storeId, "categories"],
+@@ -180,51 +181,102 @@ export function StoreMenuPage() {
+     mutationFn: () =>
+       apiRequest(`/orgs/${orgId}/stores/${storeId}/categories`, {
+         method: "POST",
+-        body: JSON.stringify({ name: catName, slug: catName.toLowerCase().replace(/[^a-z0-9]+/g, "-") }),
++        body: JSON.stringify({
++          name: catName.trim(),
++          slug: catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
++        }),
+       }),
+     onSuccess: () => {
+       setCatName("");
++      setFormError(null);
+       void qc.invalidateQueries({ queryKey: ["store", orgId, storeId, "categories"] });
+     },
++    onError: (err: Error) => setFormError(err.message),
+   });
+ 
+   const addProd = useMutation({
+-    mutationFn: () =>
++    mutationFn: ({ categoryId, name, basePriceMinor }: { categoryId: string; name: string; basePriceMinor: number }) =>
+       apiRequest(`/orgs/${orgId}/stores/${storeId}/products`, {
+         method: "POST",
+-        body: JSON.stringify({
+-          categoryId: selectedCat || catsQuery.data?.categories[0]?._id,
+-          name: prodName,
+-          basePriceMinor: Math.round(Number(prodPrice) * 100),
+-        }),
++        body: JSON.stringify({ categoryId, name, basePriceMinor }),
+       }),
+     onSuccess: () => {
+       setProdName("");
++      setFormError(null);
+       void qc.invalidateQueries({ queryKey: ["store", orgId, storeId, "products"] });
+     },
++    onError: (err: Error) => setFormError(err.message),
+   });
+ 
++  const handleAddProduct = () => {
++    const trimmedName = prodName.trim();
++    const categoryId = selectedCat || catsQuery.data?.categories[0]?._id || "";
++    const parsedPrice = Number(prodPrice);
++
++    if (!trimmedName) {
++      setFormError("Product name is required.");
++      return;
++    }
++    if (!categoryId) {
++      setFormError("Create and select a category before adding a product.");
++      return;
++    }
++    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
++      setFormError("Price must be a valid non-negative number.");
++      return;
++    }
++
++    setFormError(null);
++    addProd.mutate({
++      categoryId,
++      name: trimmedName,
++      basePriceMinor: Math.round(parsedPrice * 100),
++    });
++  };
++
++  const categories = catsQuery.data?.categories || [];
++
+   return (
+     <div className="space-y-5">
+       <h1 className="text-xl font-extrabold text-ink">Menu & Products</h1>
++      {formError && (
++        <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
++          {formError}
++        </div>
++      )}
+       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+         <Card className="p-4 flex gap-2 items-end">
+           <Input label="New Category" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Cold Brew" />
+-          <Button onClick={() => addCat.mutate()} disabled={!catName}>Add</Button>
++          <Button onClick={() => addCat.mutate()} disabled={!catName.trim() || addCat.isPending}>Add</Button>
+         </Card>
+         <Card className="p-4 flex flex-wrap gap-2 items-end">
+           <Input label="Product Name" value={prodName} onChange={(e) => setProdName(e.target.value)} placeholder="Iced Mocha" />
+-          <Input label="Price (₹)" type="number" value={prodPrice} onChange={(e) => setProdPrice(e.target.value)} className="w-24" />
++          <Input
++            label="Price (₹)"
++            type="number"
++            min="0"
++            step="0.01"
++            value={prodPrice}
++            onChange={(e) => setProdPrice(e.target.value)}
++            className="w-24"
++          />
+           <select
++            aria-label="Category"
+             className="h-9 px-2 rounded-lg border border-border text-xs bg-surface"
+-            value={selectedCat}
++            value={selectedCat || categories[0]?._id || ""}
+             onChange={(e) => setSelectedCat(e.target.value)}
+           >
+-            {(catsQuery.data?.categories || []).map((c) => (
+-              <option key={c._id} value={c._id}>{c.name}</option>
+-            ))}
++            {categories.length === 0 ? (
++              <option value="">No categories yet</option>
++            ) : (
++              categories.map((c) => (
++                <option key={c._id} value={c._id}>{c.name}</option>
++              ))
++            )}
+           </select>
+-          <Button onClick={() => addProd.mutate()} disabled={!prodName}>Add Item</Button>
++          <Button onClick={handleAddProduct} disabled={!prodName.trim() || categories.length === 0 || addProd.isPending}>
++            Add Item
++          </Button>
+         </Card>
+       </div>
+ 
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index 9ed45a5..5fee9df 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -281,6 +281,108 @@ export const inviteMemberSchema = z.object({
+   storeIds: z.array(z.string().min(1)).default([]),
+ });
+ 
++export const objectIdSchema = z
++  .string()
++  .trim()
++  .regex(/^[a-fA-F0-9]{24}$/, "Must be a valid 24-character ObjectId");
++
++export const productVariantSchema = z.object({
++  name: z.string().trim().min(1, "Variant name is required").max(60),
++  priceDeltaMinor: z.number().int("Variant price delta must be an integer in minor units"),
++});
++
++export const productAddonSchema = z.object({
++  name: z.string().trim().min(1, "Add-on name is required").max(60),
++  priceMinor: z.number().int("Add-on price must be an integer in minor units").min(0, "Add-on price cannot be negative"),
++});
++
++function hasDuplicateNames(items: { name: string }[]): boolean {
++  const seen = new Set<string>();
++  for (const item of items) {
++    const key = item.name.trim().toLowerCase();
++    if (seen.has(key)) return true;
++    seen.add(key);
++  }
++  return false;
++}
++
++const productBaseFields = z.object({
++  categoryId: objectIdSchema,
++  name: z.string().trim().min(1, "Product name is required").max(120),
++  description: z.string().trim().max(500).default(""),
++  sku: z.string().trim().max(40).default(""),
++  basePriceMinor: z.number().int("Price must be an integer in minor units").min(0, "Price cannot be negative"),
++  imageUrl: z.string().trim().max(500).default(""),
++  dietaryTags: z.array(z.enum(DIETARY_TAGS)).default(["veg"]),
++  prepTimeMins: z.number().int().min(1).max(180).default(10),
++  isAvailable: z.boolean().default(true),
++  isPublished: z.boolean().default(true),
++  variants: z.array(productVariantSchema).max(30).default([]),
++  addons: z.array(productAddonSchema).max(30).default([]),
++});
++
++export const createProductSchema = productBaseFields.superRefine((data, ctx) => {
++  if (hasDuplicateNames(data.variants)) {
++    ctx.addIssue({
++      code: z.ZodIssueCode.custom,
++      path: ["variants"],
++      message: "Variant names must be unique within a product",
++    });
++  }
++  if (hasDuplicateNames(data.addons)) {
++    ctx.addIssue({
++      code: z.ZodIssueCode.custom,
++      path: ["addons"],
++      message: "Add-on names must be unique within a product",
++    });
++  }
++  data.variants.forEach((v, idx) => {
++    if (data.basePriceMinor + v.priceDeltaMinor < 0) {
++      ctx.addIssue({
++        code: z.ZodIssueCode.custom,
++        path: ["variants", idx, "priceDeltaMinor"],
++        message: "Variant effective price (basePriceMinor + priceDeltaMinor) cannot be negative",
++      });
++    }
++  });
++});
++
++export const updateProductSchema = productBaseFields
++  .partial()
++  .superRefine((data, ctx) => {
++    if (Object.keys(data).length === 0) {
++      ctx.addIssue({
++        code: z.ZodIssueCode.custom,
++        message: "At least one product field must be provided for update",
++      });
++    }
++    if (data.variants && hasDuplicateNames(data.variants)) {
++      ctx.addIssue({
++        code: z.ZodIssueCode.custom,
++        path: ["variants"],
++        message: "Variant names must be unique within a product",
++      });
++    }
++    if (data.addons && hasDuplicateNames(data.addons)) {
++      ctx.addIssue({
++        code: z.ZodIssueCode.custom,
++        path: ["addons"],
++        message: "Add-on names must be unique within a product",
++      });
++    }
++    if (data.basePriceMinor !== undefined && data.variants) {
++      data.variants.forEach((v, idx) => {
++        if (data.basePriceMinor! + v.priceDeltaMinor < 0) {
++          ctx.addIssue({
++            code: z.ZodIssueCode.custom,
++            path: ["variants", idx, "priceDeltaMinor"],
++            message: "Variant effective price (basePriceMinor + priceDeltaMinor) cannot be negative",
++          });
++        }
++      });
++    }
++  });
++
+ /* ============================================================================
+  * SHARED RESPONSE & MONEY HELPERS
+  * ========================================================================== */

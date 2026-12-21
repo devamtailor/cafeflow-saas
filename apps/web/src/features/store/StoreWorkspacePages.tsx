@@ -166,6 +166,7 @@ export function StoreMenuPage() {
   const [prodName, setProdName] = useState("");
   const [prodPrice, setProdPrice] = useState("200");
   const [selectedCat, setSelectedCat] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const catsQuery = useQuery({
     queryKey: ["store", orgId, storeId, "categories"],
@@ -180,51 +181,102 @@ export function StoreMenuPage() {
     mutationFn: () =>
       apiRequest(`/orgs/${orgId}/stores/${storeId}/categories`, {
         method: "POST",
-        body: JSON.stringify({ name: catName, slug: catName.toLowerCase().replace(/[^a-z0-9]+/g, "-") }),
-      }),
-    onSuccess: () => {
-      setCatName("");
-      void qc.invalidateQueries({ queryKey: ["store", orgId, storeId, "categories"] });
-    },
-  });
-
-  const addProd = useMutation({
-    mutationFn: () =>
-      apiRequest(`/orgs/${orgId}/stores/${storeId}/products`, {
-        method: "POST",
         body: JSON.stringify({
-          categoryId: selectedCat || catsQuery.data?.categories[0]?._id,
-          name: prodName,
-          basePriceMinor: Math.round(Number(prodPrice) * 100),
+          name: catName.trim(),
+          slug: catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
         }),
       }),
     onSuccess: () => {
+      setCatName("");
+      setFormError(null);
+      void qc.invalidateQueries({ queryKey: ["store", orgId, storeId, "categories"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const addProd = useMutation({
+    mutationFn: ({ categoryId, name, basePriceMinor }: { categoryId: string; name: string; basePriceMinor: number }) =>
+      apiRequest(`/orgs/${orgId}/stores/${storeId}/products`, {
+        method: "POST",
+        body: JSON.stringify({ categoryId, name, basePriceMinor }),
+      }),
+    onSuccess: () => {
       setProdName("");
+      setFormError(null);
       void qc.invalidateQueries({ queryKey: ["store", orgId, storeId, "products"] });
     },
+    onError: (err: Error) => setFormError(err.message),
   });
+
+  const handleAddProduct = () => {
+    const trimmedName = prodName.trim();
+    const categoryId = selectedCat || catsQuery.data?.categories[0]?._id || "";
+    const parsedPrice = Number(prodPrice);
+
+    if (!trimmedName) {
+      setFormError("Product name is required.");
+      return;
+    }
+    if (!categoryId) {
+      setFormError("Create and select a category before adding a product.");
+      return;
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setFormError("Price must be a valid non-negative number.");
+      return;
+    }
+
+    setFormError(null);
+    addProd.mutate({
+      categoryId,
+      name: trimmedName,
+      basePriceMinor: Math.round(parsedPrice * 100),
+    });
+  };
+
+  const categories = catsQuery.data?.categories || [];
 
   return (
     <div className="space-y-5">
       <h1 className="text-xl font-extrabold text-ink">Menu & Products</h1>
+      {formError && (
+        <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+          {formError}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card className="p-4 flex gap-2 items-end">
           <Input label="New Category" value={catName} onChange={(e) => setCatName(e.target.value)} placeholder="Cold Brew" />
-          <Button onClick={() => addCat.mutate()} disabled={!catName}>Add</Button>
+          <Button onClick={() => addCat.mutate()} disabled={!catName.trim() || addCat.isPending}>Add</Button>
         </Card>
         <Card className="p-4 flex flex-wrap gap-2 items-end">
           <Input label="Product Name" value={prodName} onChange={(e) => setProdName(e.target.value)} placeholder="Iced Mocha" />
-          <Input label="Price (₹)" type="number" value={prodPrice} onChange={(e) => setProdPrice(e.target.value)} className="w-24" />
+          <Input
+            label="Price (₹)"
+            type="number"
+            min="0"
+            step="0.01"
+            value={prodPrice}
+            onChange={(e) => setProdPrice(e.target.value)}
+            className="w-24"
+          />
           <select
+            aria-label="Category"
             className="h-9 px-2 rounded-lg border border-border text-xs bg-surface"
-            value={selectedCat}
+            value={selectedCat || categories[0]?._id || ""}
             onChange={(e) => setSelectedCat(e.target.value)}
           >
-            {(catsQuery.data?.categories || []).map((c) => (
-              <option key={c._id} value={c._id}>{c.name}</option>
-            ))}
+            {categories.length === 0 ? (
+              <option value="">No categories yet</option>
+            ) : (
+              categories.map((c) => (
+                <option key={c._id} value={c._id}>{c.name}</option>
+              ))
+            )}
           </select>
-          <Button onClick={() => addProd.mutate()} disabled={!prodName}>Add Item</Button>
+          <Button onClick={handleAddProduct} disabled={!prodName.trim() || categories.length === 0 || addProd.isPending}>
+            Add Item
+          </Button>
         </Card>
       </div>
 

@@ -2,23 +2,31 @@
 
 [![CI](https://github.com/devamtailor/cafeflow-saas/actions/workflows/ci.yml/badge.svg)](https://github.com/devamtailor/cafeflow-saas/actions/workflows/ci.yml)
 
-**CafeFlow** is an independently architected, full-stack multi-tenant SaaS platform built with the **MERN + TypeScript** stack (`pnpm` monorepo). It enables independent cafes and multi-branch restaurant chains to manage store profiles, menus, opaque QR table ordering, public customer storefronts, counter POS, Kitchen Display Systems (KDS), waiter floor operations, append-only inventory ledgers, purchase orders, consolidated analytics, and role-based team access from one unified platform.
+**CafeFlow** is an independently architected, clean-room **multi-tenant MERN + TypeScript SaaS platform** (`pnpm` workspace monorepo) for independent cafes and multi-branch restaurant brands.
 
 - **Public GitHub Repository:** https://github.com/devamtailor/cafeflow-saas
-- **Hosted Demo URL:** *Ready for Vercel + Railway + MongoDB Atlas deployment* — see [Staging Deployment Runbook](./docs/implementation/staging-deployment-runbook.md)
-- **Developer Submission Pack:** [docs/submission/](./docs/submission/developer-submission-checklist.md)
+- **Public Hosted Deployment:** *Not publicly deployed yet* — Railway (`railway.json`), Vercel same-origin `/api/*` proxy (`apps/web/vercel.json`), and MongoDB Atlas runbook ([staging-deployment-runbook.md](./docs/implementation/staging-deployment-runbook.md)) are prepared and verified locally.
+- **Submission Readiness Report:** [docs/submission/final-submission-readiness-report.md](./docs/submission/final-submission-readiness-report.md)
+- **Centralized Evidence Index:** [docs/submission/evidence/evidence-index.md](./docs/submission/evidence/evidence-index.md)
+
+---
+
+## Business Problem & Solution
+
+**Problem:** Growing cafe brands struggle with disconnected single-tenant tools for QR table ordering, counter POS, kitchen tickets, inventory tracking, and branch-level analytics — often lacking true tenant isolation, role-based access control, and concurrency-safe financial/inventory operations.
+
+**Solution:** CafeFlow provides a single modular monolith with strict `Platform → Organization → Store` tenancy, server-derived tenant context, 8-role permission-based RBAC, opaque rotatable QR table ordering, mobile-first public storefronts (`/s/:storeSlug`), counter POS, Kitchen Display System (KDS), Waiter `/floor` management, append-only inventory ledgers, and store/organization analytics.
 
 ---
 
 ## Key Features
 
-- **Multi-Tenant Organization & Branch Hierarchy:** `Platform → Organization → Store/Branch` with server-derived tenant context (`resolveTenantContext`) and scoped Mongoose queries (`scopeFilter`) preventing IDOR and cross-tenant data leakage.
-- **8-Role Permission-Based RBAC:** `platform_admin`, `org_owner`, `org_admin`, `store_manager`, `cashier`, `kitchen_staff`, `waiter`, and `customer` enforced both at Express service boundaries and via permission-filtered frontend navigation.
-- **Hardened Authentication & Sessions:** Short-lived in-memory JWT access tokens, `HttpOnly` rotating refresh cookies with reuse-family revocation, CSRF `Origin` validation, email verification, and password reset flows.
-- **Dedicated Public Storefront & Opaque QR Ordering:** Mobile-first customer storefront at `/s/:storeSlug` with opaque rotatable QR tokens (`?qr=qr_...`), server-side integer minor-unit pricing (paise/cents), immutable order item snapshots, and idempotent order submission.
-- **Live Operations (POS, KDS, Waiter Floor):** Counter POS register with cash capture, dark-mode Kitchen Display System with 5s live polling, and Waiter `/floor` table occupancy & active dine-in order panel.
-- **Atomic Financial & Inventory Integrity:** Multi-document MongoDB Replica Set transactions (`withTransaction()` fails closed with `503` in production when Replica Set is unavailable), atomic conditional stock debit & PO receipt guards, and atomic refund balance guards.
-- **Store & Organization Analytics + Subscriptions:** Date-filtered store sales, channel/payment breakdowns, top products, org-wide consolidated branch reporting, and plan store-limit entitlements.
+- **Multi-Tenant Security & Isolation:** Server-derived `resolveTenantContext` (checks active membership *before* org/store lookups to prevent existence/suspension oracles), `scopeFilter(req.tenant!)` across all tenant queries, and cross-document ownership checks on categories, suppliers, and PO inventory items.
+- **8-Role Permission-Based RBAC:** `platform_admin`, `org_owner`, `org_admin`, `store_manager`, `cashier`, `kitchen_staff`, `waiter`, and `customer` enforced at Express middleware (`requirePermission`) and reflected via permission-filtered sidebar navigation.
+- **Hardened Authentication & Sessions:** Short-lived in-memory JWT access tokens, `HttpOnly` rotating refresh cookies with token-family reuse detection, CSRF `Origin` validation, email verification, and password reset.
+- **Storefront, Menu & Opaque QR Ordering:** Shared Zod validation contracts (`createProductSchema` / `updateProductSchema`), non-negative effective variant pricing, mobile-first `/s/:storeSlug` storefront, rotatable opaque QR tokens (`?qr=qr_...`), integer minor-unit server pricing, immutable order snapshots, and concurrency-safe `Idempotency-Key` order submission.
+- **Live Operations & Financial Integrity:** Counter POS, 5s-polling dark-mode KDS, Waiter `/floor` view, transactional payment capture (blocking cancelled orders), partial vs. full refund status integrity, atomic concurrent refund/stock/PO-receive guards, and timing-safe HMAC-verified deduplicated sandbox webhooks.
+- **Analytics & Subscriptions:** Date-filtered store sales, channel/payment breakdowns, top products, org-wide consolidated branch reporting, and plan branch-limit entitlements.
 
 ---
 
@@ -26,57 +34,52 @@
 
 | Layer | Technologies |
 |---|---|
-| **Monorepo & Contracts** | pnpm workspaces (`@cafeflow/contracts`, `@cafeflow/api`, `@cafeflow/web`), TypeScript 5.8, Zod |
+| **Monorepo & Shared Contracts** | pnpm workspaces (`@cafeflow/contracts`, `@cafeflow/api`, `@cafeflow/web`), TypeScript 5.8, Zod |
 | **Frontend (`apps/web`)** | React 19, Vite 6, TypeScript, Tailwind CSS, React Router 7, TanStack Query 5, Lucide Icons |
 | **Backend (`apps/api`)** | Node.js 20, Express, Mongoose 8, MongoDB 7+ (Replica Set), Pino, Helmet, Multer, QRCode |
 | **Testing & CI** | Vitest, Supertest, React Testing Library, Playwright (Chromium), GitHub Actions |
-| **Deployment Config** | Vercel (`apps/web/vercel.json` same-origin `/api/*` proxy), Railway (`railway.json`), MongoDB Atlas |
 
 ---
 
-## System Architecture
+## Architecture & Repository Structure
 
 ```mermaid
 flowchart LR
-  Browser["Browser (Customer / Staff / Owner)"] --> Web["Vercel React + Vite SPA"]
-  Web -->|"Same-origin /api/v1/* proxy"| API["Railway Express + TypeScript API"]
+  Browser["Browser (Customer / Staff / Owner)"] --> Web["React + Vite SPA (apps/web)"]
+  Web -->|"Same-origin /api/v1/* proxy"| API["Express + TS API (apps/api)"]
   API --> Auth["authenticate + verifyCsrfOrigin"]
   Auth --> Tenant["resolveTenantContext + requirePermission"]
-  Tenant --> Services["Domain Services & Atomic Transactions"]
-  Services --> Mongo[("MongoDB Atlas Replica Set")]
+  Tenant --> Services["Domain Services + withTransaction()"]
+  Services --> Mongo[("MongoDB Replica Set")]
   Services --> Adapters["Email (Console/Resend) · Storage (Local/S3) · Payments (Sandbox)"]
 ```
 
-For full details on request flow, tenant isolation, and database collections, see [Project Architecture](./docs/submission/project-architecture.md) and [docs/architecture/](./docs/architecture/system-architecture.md).
+```text
+CafeFlow-New/
+├── packages/contracts/      # Shared Zod schemas, ROLE_PERMISSIONS, enums, formatMoney()
+├── apps/api/                # Modular Express + Mongoose backend + Vitest/Supertest suites
+├── apps/web/                # React + Vite multi-surface UI (Store, POS, KDS, Floor, Storefront)
+├── e2e/                     # Playwright Chromium E2E journeys
+├── .github/workflows/ci.yml # GitHub Actions CI (build, typecheck, MongoDB 7 tests)
+├── railway.json             # Railway API deployment config
+├── apps/web/vercel.json     # Vercel SPA + same-origin /api/* proxy config
+└── docs/
+    ├── architecture/        # System, DB, API, RBAC, Security & Testing architecture docs
+    ├── implementation/      # Production readiness audit, staging runbook & test results
+    └── submission/          # Frigga Cloud Labs submission pack, screenshots & evidence/
+```
+
+See [Project Architecture](./docs/submission/project-architecture.md) for full request-flow and deployment diagrams.
 
 ---
 
-## Screenshots (Captured from Live Application)
-
-| Public QR Storefront | Live Store Orders |
-|---|---|
-| ![Public QR Storefront](./docs/submission/screenshots/06-public-storefront-qr.png) | ![Orders Dashboard](./docs/submission/screenshots/03-orders-dashboard.png) |
-
-| Kitchen Display System (KDS) | POS Counter Register |
-|---|---|
-| ![KDS](./docs/submission/screenshots/07-kitchen-display-kds.png) | ![POS Register](./docs/submission/screenshots/08-pos-register.png) |
-
-| Waiter Floor View | Inventory & Purchase Orders |
-|---|---|
-| ![Waiter Floor](./docs/submission/screenshots/12-waiter-floor.png) | ![Inventory](./docs/submission/screenshots/09-inventory.png) |
-
-All 12 application screenshots are available in [docs/submission/screenshots/](./docs/submission/screenshots/).
-
----
-
-## Local Installation & Setup
+## Prerequisites, Installation & Local Development
 
 ### Prerequisites
-- Node.js `>= 20`
-- pnpm `9.15.0` (`npm install -g pnpm@9.15.0`)
-- MongoDB 7+ (standalone for local dev, or Replica Set `rs0` via `docker-compose.yml`)
+- Node.js `>= 20`, pnpm `9.15.0`
+- MongoDB 7+ (standalone for local dev; Replica Set `rs0` required in production or when verifying multi-document ACID rollback)
 
-### Setup & Run
+### Setup
 ```bash
 git clone https://github.com/devamtailor/cafeflow-saas.git
 cd cafeflow-saas
@@ -84,52 +87,64 @@ pnpm install --frozen-lockfile
 cp .env.example apps/api/.env
 ```
 
-Start MongoDB, then run the API (`:4000`) and Web (`:5174`) in separate terminals:
+All environment variable names and safe placeholders are documented in [.env.example](./.env.example). In `NODE_ENV=production`, `validateEnv()` fails closed unless `COOKIE_SECURE=true`, `JWT_ACCESS_SECRET` (>= 32 chars, non-default), `SANDBOX_WEBHOOK_SECRET` (>= 24 chars, non-default), `APP_PUBLIC_URL` (`https://`), explicit `CORS_ALLOWED_ORIGINS` (never `*`), and non-blind `TRUST_PROXY` are configured.
+
+### Local Commands
 ```bash
-pnpm dev:api
-pnpm dev:web
+pnpm dev:api       # Start Express API on http://127.0.0.1:4000
+pnpm dev:web       # Start Vite SPA on http://localhost:5174
+pnpm seed:demo     # Seed fictional CafeFlow Demo Organization & The Coffee House — Demo
 ```
 
-### Seed Fictional Demo Data (Development Only)
-```bash
-pnpm seed:demo
-```
-**Development-Only Demo Accounts** *(fictional data, zero Platform Admin privileges)*:
-- **Demo Owner:** `demo.owner@cafeflow.demo` / `DemoCafe2026!`
-- **Demo Store Manager:** `demo.manager@cafeflow.demo` / `DemoCafe2026!`
-- **Demo Waiter:** `demo.waiter@cafeflow.demo` / `DemoCafe2026!`
-- **Demo Public Storefront:** `http://localhost:5174/s/the-coffee-house-demo`
+Demo account instructions and screenshot provenance are documented in [docs/submission/demo-access.md](./docs/submission/demo-access.md) and [docs/submission/demo-walkthrough.md](./docs/submission/demo-walkthrough.md).
 
 ---
 
-## Build & Testing Commands
+## Database & Replica Set Requirements
+
+- **Local Development:** Runs on standalone MongoDB (`mongodb://127.0.0.1:27017/cafeflow_saas`) or Docker Compose `rs0` (`docker-compose.yml`).
+- **Production / Staging:** Requires a MongoDB Replica Set (e.g., MongoDB Atlas or `rs0`). `withTransaction()` **fails closed** with `503 ATOMIC_TRANSACTIONS_UNAVAILABLE` whenever `NODE_ENV === "production"` or `{ requireTransaction: true }` and a Replica Set is unavailable.
+
+---
+
+## Build & Testing Instructions
 
 ```bash
-pnpm typecheck                                 # TypeScript check across all 3 packages
 pnpm build                                     # Production build (contracts, api, web)
-pnpm test                                      # 31 API Vitest tests + 1 Web RTL test
-pnpm exec playwright test --reporter=list      # Live Chromium E2E journeys (requires dev:api + dev:web)
+pnpm typecheck                                 # TypeScript check across all 3 packages
+pnpm test                                      # Standalone MongoDB: 36 API passed (4 rs0 skipped) + 1 Web RTL passed
+pnpm exec playwright test --reporter=list      # Live Chromium E2E (requires dev:api + dev:web)
 ```
 
-For full verification logs including live MongoDB Replica Set (`rs0`) ACID commit & rollback proofs, see [Staging Test Results](./docs/implementation/staging-test-results.md).
+To run the 4 Replica Set ACID commit & rollback tests (`replica-set-transactions.test.ts`), point `MONGO_REPLICA_URI` to an active Replica Set:
+```bash
+MONGO_REPLICA_URI="mongodb://127.0.0.1:27018/cafeflow_rs_test?replicaSet=rs0" \
+  pnpm --filter @cafeflow/api exec vitest run src/tests/replica-set-transactions.test.ts
+```
 
 ---
 
-## Environment Variables Reference
+## Screenshots (Local Staging Build — Playwright)
 
-All variable names and safe placeholders are documented in [.env.example](./.env.example). In `NODE_ENV=production`, `validateEnv()` enforces fail-closed checks on `COOKIE_SECURE=true`, strong `JWT_ACCESS_SECRET` (>= 32 chars), strong `SANDBOX_WEBHOOK_SECRET` (>= 24 chars), `https://` `APP_PUBLIC_URL`, explicit `CORS_ALLOWED_ORIGINS` (never `*`), and non-blind `TRUST_PROXY`.
+| Public QR Storefront | Live Store Orders |
+|---|---|
+| ![Public QR Storefront](./docs/submission/screenshots/06-public-storefront-qr.png) | ![Orders Dashboard](./docs/submission/screenshots/03-orders-dashboard.png) |
+
+| Kitchen Display System (KDS) | Waiter Floor View |
+|---|---|
+| ![KDS](./docs/submission/screenshots/07-kitchen-display-kds.png) | ![Waiter Floor](./docs/submission/screenshots/12-waiter-floor.png) |
+
+All 12 application screenshots are in [docs/submission/screenshots/](./docs/submission/screenshots/), and Task 1–3 evidence packages are in [docs/submission/evidence/](./docs/submission/evidence/evidence-index.md).
 
 ---
 
-## Security, Known Limitations & Roadmap
+## Security Considerations & Known Limitations
 
-- **Security:** Tenant isolation verified across all 7 mandatory invariants + browser cross-tenant `403` tests; atomic concurrency guards on stock debits, PO receipts, and refunds; timing-safe HMAC webhook verification; magic-byte upload validation. See [Threat Model](./docs/security/threat-model.md).
-- **Known Limitations:** Commercial payment gateway (Razorpay/Stripe live credentials) is intentionally deferred to sandbox mode; list endpoints currently cap at `.limit(100)` without cursor pagination; reports aggregate in memory rather than MongoDB `$group`.
-- **Roadmap:** Live Razorpay/Stripe adapter, cursor-based pagination, MongoDB aggregation pipeline analytics, SSE push for KDS, and recipe-based automatic inventory deduction.
+- **Security:** Verified against tenant existence oracles, cross-tenant IDOR/PO item injection, owner demotion, CSRF `Origin` bypass, concurrent refund/stock/PO/webhook/idempotency races, and mass assignment. See [Threat Model](./docs/security/threat-model.md).
+- **Known Limitations:** Live Razorpay/Stripe payment credentials are intentionally deferred (sandbox mode only); live cloud deployment awaits Atlas/Railway/Vercel account setup; list endpoints currently cap at `.limit(100)` without cursor pagination; reports aggregate in memory. See [Limitations & Roadmap](./docs/submission/limitations-and-roadmap.md).
 
 ---
 
 ## Author
 
-**Devam Tailor** — Software Developer Intern Candidate  
-Independently designed and engineered as a clean-room multi-tenant SaaS application.
+**Devam Tailor** — Software Developer Intern Candidate

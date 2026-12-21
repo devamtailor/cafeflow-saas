@@ -224,6 +224,17 @@ inventoryRouter.post(
       ).lean();
       if (!supplier) throw new NotFoundError("Supplier not found in this store");
 
+      // Cross-document ownership check: every referenced inventoryItemId MUST belong to this store!
+      const uniqueItemIds = [
+        ...new Set(req.body.items.map((i: { inventoryItemId: string }) => i.inventoryItemId)),
+      ];
+      const validItemCount = await InventoryItemModel.countDocuments(
+        scopeFilter(req.tenant!, { _id: { $in: uniqueItemIds } })
+      );
+      if (validItemCount !== uniqueItemIds.length) {
+        throw new NotFoundError("One or more inventory items not found in this store");
+      }
+
       const totalCostMinor = req.body.items.reduce(
         (sum: number, i: { quantity: number; unitCostMinor: number }) =>
           sum + Math.round(i.quantity * i.unitCostMinor),

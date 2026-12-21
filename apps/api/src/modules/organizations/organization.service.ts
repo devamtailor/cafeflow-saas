@@ -262,11 +262,14 @@ export async function updateMemberStatusOrRole(
     organizationId: ctx.orgId,
   });
   if (!membership) throw new NotFoundError("Member not found in this organization");
-  if (membership.roleKey === "org_owner" && input.status === "suspended") {
-    throw new ForbiddenError("Cannot suspend organization owner");
+  if (membership.userId.toString() === ctx.userId) {
+    throw new ForbiddenError("Cannot modify your own organization membership");
   }
-  if (input.roleKey === "platform_admin") {
-    throw new ForbiddenError("Cannot assign platform_admin role");
+  if (membership.roleKey === "org_owner") {
+    throw new ForbiddenError("Cannot modify or suspend organization owner");
+  }
+  if (input.roleKey === "platform_admin" || input.roleKey === "org_owner") {
+    throw new ForbiddenError("Cannot assign platform_admin or org_owner role");
   }
 
   const before = { roleKey: membership.roleKey, status: membership.status };
