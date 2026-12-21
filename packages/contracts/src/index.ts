@@ -281,6 +281,108 @@ export const inviteMemberSchema = z.object({
   storeIds: z.array(z.string().min(1)).default([]),
 });
 
+export const objectIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-fA-F0-9]{24}$/, "Must be a valid 24-character ObjectId");
+
+export const productVariantSchema = z.object({
+  name: z.string().trim().min(1, "Variant name is required").max(60),
+  priceDeltaMinor: z.number().int("Variant price delta must be an integer in minor units"),
+});
+
+export const productAddonSchema = z.object({
+  name: z.string().trim().min(1, "Add-on name is required").max(60),
+  priceMinor: z.number().int("Add-on price must be an integer in minor units").min(0, "Add-on price cannot be negative"),
+});
+
+function hasDuplicateNames(items: { name: string }[]): boolean {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const key = item.name.trim().toLowerCase();
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
+const productBaseFields = z.object({
+  categoryId: objectIdSchema,
+  name: z.string().trim().min(1, "Product name is required").max(120),
+  description: z.string().trim().max(500).default(""),
+  sku: z.string().trim().max(40).default(""),
+  basePriceMinor: z.number().int("Price must be an integer in minor units").min(0, "Price cannot be negative"),
+  imageUrl: z.string().trim().max(500).default(""),
+  dietaryTags: z.array(z.enum(DIETARY_TAGS)).default(["veg"]),
+  prepTimeMins: z.number().int().min(1).max(180).default(10),
+  isAvailable: z.boolean().default(true),
+  isPublished: z.boolean().default(true),
+  variants: z.array(productVariantSchema).max(30).default([]),
+  addons: z.array(productAddonSchema).max(30).default([]),
+});
+
+export const createProductSchema = productBaseFields.superRefine((data, ctx) => {
+  if (hasDuplicateNames(data.variants)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["variants"],
+      message: "Variant names must be unique within a product",
+    });
+  }
+  if (hasDuplicateNames(data.addons)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["addons"],
+      message: "Add-on names must be unique within a product",
+    });
+  }
+  data.variants.forEach((v, idx) => {
+    if (data.basePriceMinor + v.priceDeltaMinor < 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["variants", idx, "priceDeltaMinor"],
+        message: "Variant effective price (basePriceMinor + priceDeltaMinor) cannot be negative",
+      });
+    }
+  });
+});
+
+export const updateProductSchema = productBaseFields
+  .partial()
+  .superRefine((data, ctx) => {
+    if (Object.keys(data).length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "At least one product field must be provided for update",
+      });
+    }
+    if (data.variants && hasDuplicateNames(data.variants)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["variants"],
+        message: "Variant names must be unique within a product",
+      });
+    }
+    if (data.addons && hasDuplicateNames(data.addons)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["addons"],
+        message: "Add-on names must be unique within a product",
+      });
+    }
+    if (data.basePriceMinor !== undefined && data.variants) {
+      data.variants.forEach((v, idx) => {
+        if (data.basePriceMinor! + v.priceDeltaMinor < 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["variants", idx, "priceDeltaMinor"],
+            message: "Variant effective price (basePriceMinor + priceDeltaMinor) cannot be negative",
+          });
+        }
+      });
+    }
+  });
+
 /* ============================================================================
  * SHARED RESPONSE & MONEY HELPERS
  * ========================================================================== */
