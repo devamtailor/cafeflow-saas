@@ -27,6 +27,10 @@ import { orgSubscriptionRouter, platformRouter } from "./modules/subscriptions/s
 export function createApp() {
   const app = express();
 
+  if (env.TRUST_PROXY_PARSED !== false) {
+    app.set("trust proxy", env.TRUST_PROXY_PARSED);
+  }
+
   const allowedOrigins = env.CORS_ALLOWED_ORIGINS.split(",")
     .map((o) => o.trim())
     .filter(Boolean);
@@ -53,7 +57,7 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.use(globalRateLimiter);
 
-  app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+  app.use("/uploads", express.static(path.resolve(env.UPLOADS_DIR || path.resolve(process.cwd(), "uploads"))));
 
   const v1 = express.Router();
 
