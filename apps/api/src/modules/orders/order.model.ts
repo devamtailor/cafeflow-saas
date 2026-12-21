@@ -140,7 +140,10 @@ const orderSchema = new Schema<IOrder>(
 );
 
 orderSchema.index({ storeId: 1, orderNumber: 1 }, { unique: true });
-orderSchema.index({ storeId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+orderSchema.index(
+  { storeId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } }
+);
 orderSchema.index({ organizationId: 1, storeId: 1, createdAt: -1 });
 
 export const OrderModel = mongoose.model<IOrder>("Order", orderSchema);
