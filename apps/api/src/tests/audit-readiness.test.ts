@@ -211,4 +211,133 @@ describe("Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & 
     // Restore
     await OrganizationModel.updateOne({ _id: orgId }, { $set: { status: "active" } });
   });
+
+  it("Security Review: Non-member receives identical 403 TENANT_ACCESS_DENIED for nonexistent, active, and suspended orgs (no existence oracle)", async () => {
+    await request(app).post("/api/v1/auth/register").send({
+      fullName: "Outsider User",
+      email: "outsider@audit.test",
+      password: "Password123!",
+    });
+    const outsiderToken = (
+      await request(app).post("/api/v1/auth/login").send({
+        email: "outsider@audit.test",
+        password: "Password123!",
+      })
+    ).body.data.accessToken;
+
+    const fakeOrgId = new mongoose.Types.ObjectId().toString();
+    const probeFake = await request(app)
+      .get(`/api/v1/orgs/${fakeOrgId}`)
+      .set("Authorization", `Bearer ${outsiderToken}`);
+    expect(probeFake.status).toBe(403);
+    expect(probeFake.body.error.code).toBe("TENANT_ACCESS_DENIED");
+
+    const probeActive = await request(app)
+      .get(`/api/v1/orgs/${orgId}`)
+      .set("Authorization", `Bearer ${outsiderToken}`);
+    expect(probeActive.status).toBe(403);
+    expect(probeActive.body.error.code).toBe("TENANT_ACCESS_DENIED");
+
+    await OrganizationModel.updateOne({ _id: orgId }, { $set: { status: "suspended" } });
+    const probeSuspended = await request(app)
+      .get(`/api/v1/orgs/${orgId}`)
+      .set("Authorization", `Bearer ${outsiderToken}`);
+    expect(probeSuspended.status).toBe(403);
+    expect(probeSuspended.body.error.code).toBe("TENANT_ACCESS_DENIED");
+    await OrganizationModel.updateOne({ _id: orgId }, { $set: { status: "active" } });
+  });
+
+  it("Security Review: Cross-tenant inventoryItemId injection in Purchase Order creation is rejected (404)", async () => {
+    // Create Org B with an inventory item
+    await request(app).post("/api/v1/auth/register").send({
+      fullName: "Org B Owner",
+      email: "orgb-inv@audit.test",
+      password: "Password123!",
+    });
+    const tokenB = (
+      await request(app).post("/api/v1/auth/login").send({
+        email: "orgb-inv@audit.test",
+        password: "Password123!",
+      })
+    ).body.data.accessToken;
+    const orgBRes = await request(app)
+      .post("/api/v1/orgs")
+      .set("Authorization", `Bearer ${tokenB}`)
+      .send({
+        name: "Org B Secret Roasters",
+        slug: "org-b-secret-roasters",
+        initialStore: { name: "Secret Branch", code: "SEC-1", slug: "sec-branch-1" },
+      });
+    const orgBId = orgBRes.body.data.organization._id;
+    const storeBId = orgBRes.body.data.initialStore._id;
+
+    const secretItem = await request(app)
+      .post(`/api/v1/orgs/${orgBId}/stores/${storeBId}/inventory/items`)
+      .set("Authorization", `Bearer ${tokenB}`)
+      .send({ sku: "SECRET-SKU", name: "Confidential Reserve Blend", unit: "kg", initialQty: 5 });
+    const secretItemId = secretItem.body.data.item._id;
+
+    // Org A creates its own supplier, then tries to attach Org B's inventoryItemId to a PO
+    const supA = await request(app)
+      .post(`/api/v1/orgs/${orgId}/stores/${store1Id}/suppliers`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "Org A Supplier" });
+
+    const injectPo = await request(app)
+      .post(`/api/v1/orgs/${orgId}/stores/${store1Id}/purchase-orders`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({
+        supplierId: supA.body.data.supplier._id,
+        items: [{ inventoryItemId: secretItemId, quantity: 1, unitCostMinor: 1000 }],
+      });
+    expect(injectPo.status).toBe(404);
+  });
+
+  it("Security Review: Org Admin cannot demote Org Owner or modify their own membership (403)", async () => {
+    const invite = await request(app)
+      .post(`/api/v1/orgs/${orgId}/invitations`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ email: "admin@audit.test", roleKey: "org_admin", storeIds: [] });
+
+    await request(app).post("/api/v1/auth/register").send({
+      fullName: "Org Admin",
+      email: "admin@audit.test",
+      password: "Password123!",
+    });
+    const adminToken = (
+      await request(app).post("/api/v1/auth/login").send({
+        email: "admin@audit.test",
+        password: "Password123!",
+      })
+    ).body.data.accessToken;
+
+    await request(app)
+      .post("/api/v1/invitations/accept")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ token: invite.body.data.devInviteToken });
+
+    const membersRes = await request(app)
+      .get(`/api/v1/orgs/${orgId}/members`)
+      .set("Authorization", `Bearer ${adminToken}`);
+    const ownerMember = membersRes.body.data.members.find(
+      (m: { roleKey: string }) => m.roleKey === "org_owner"
+    );
+    const adminMember = membersRes.body.data.members.find(
+      (m: { roleKey: string }) => m.roleKey === "org_admin"
+    );
+
+    // Org Admin attempts to demote Org Owner -> 403
+    const demoteOwner = await request(app)
+      .patch(`/api/v1/orgs/${orgId}/members/${ownerMember._id}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ roleKey: "waiter" });
+    expect(demoteOwner.status).toBe(403);
+
+    // Org Admin attempts to modify own membership -> 403
+    const selfEdit = await request(app)
+      .patch(`/api/v1/orgs/${orgId}/members/${adminMember._id}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ roleKey: "waiter" });
+    expect(selfEdit.status).toBe(403);
+  });
 });
