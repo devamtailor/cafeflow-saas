@@ -249,7 +249,8 @@ export async function placeStoreOrder(params: {
 
   const rawGuestToken = crypto.randomBytes(24).toString("base64url");
 
-  return withTransaction(async (session) => {
+  try {
+    return await withTransaction(async (session) => {
     const opts = session ? { session } : {};
 
     // Upsert store-scoped customer profile
@@ -353,7 +354,26 @@ export async function placeStoreOrder(params: {
     }
 
     return { order: order!.toObject(), idempotentReplay: false, guestAccessToken: rawGuestToken };
-  });
+    });
+  } catch (err) {
+    // Handle concurrent duplicate submissions sharing the same idempotencyKey safely
+    if (
+      params.idempotencyKey &&
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      (err as { code?: number }).code === 11000
+    ) {
+      const existing = await OrderModel.findOne({
+        storeId: params.storeId,
+        idempotencyKey: params.idempotencyKey,
+      }).lean();
+      if (existing) {
+        return { order: existing, idempotentReplay: true, guestAccessToken: null };
+      }
+    }
+    throw err;
+  }
 }
 
 export async function transitionOrderStatus(params: {
@@ -364,6 +384,9 @@ export async function transitionOrderStatus(params: {
   actorUserId: string;
   requestId: string;
 }) {
+  if (!mongoose.Types.ObjectId.isValid(params.orderId)) {
+    throw new ValidationError("Invalid orderId");
+  }
   const order = await OrderModel.findOne({
     _id: params.orderId,
     organizationId: params.orgId,
