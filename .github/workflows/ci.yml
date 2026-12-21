@@ -40,11 +40,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck all workspace packages
-        run: pnpm typecheck
-
       - name: Production build (contracts, api, web)
         run: pnpm build
+
+      - name: Typecheck all workspace packages
+        run: pnpm typecheck
 
       - name: Run API & Web automated tests
         env:
