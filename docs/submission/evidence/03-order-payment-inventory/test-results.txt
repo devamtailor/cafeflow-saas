@@ -1,0 +1,69 @@
+=== 1. TYPECHECK ===
+
+> cafeflow-saas@1.0.0 typecheck /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New
+> pnpm --filter @cafeflow/contracts build && pnpm -r typecheck
+
+
+> @cafeflow/contracts@1.0.0 build /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/packages/contracts
+> tsc -p tsconfig.json
+
+Scope: 3 of 4 workspace projects
+packages/contracts typecheck$ tsc -p tsconfig.json --noEmit
+packages/contracts typecheck: Done
+apps/api typecheck$ tsc -p tsconfig.json --noEmit
+apps/web typecheck$ tsc -p tsconfig.json --noEmit
+apps/web typecheck: Done
+apps/api typecheck: Done
+
+=== 2. API TESTS (STANDALONE MONGO) ===
+
+ RUN  v3.2.7 /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/apps/api
+
+ ✓ src/tests/phase3-ordering.test.ts (2 tests) 922ms
+ ✓ src/tests/audit-readiness.test.ts (9 tests) 2649ms
+   ✓ Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Non-member receives identical 403 TENANT_ACCESS_DENIED for nonexistent, active, and suspended orgs (no existence oracle)  409ms
+   ✓ Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Cross-tenant inventoryItemId injection in Purchase Order creation is rejected (404)  452ms
+   ✓ Production Readiness Audit — Concurrency, CSRF, Suspended Tenants & Transaction Safety > Security Review: Org Admin cannot demote Org Owner or modify their own membership (403)  419ms
+ ✓ src/tests/phase6-saas.test.ts (1 test) 1258ms
+ ✓ src/tests/phase2-menu.test.ts (3 tests) 1252ms
+ ✓ src/tests/phase1-security.test.ts (6 tests) 1656ms
+   ✓ Phase 1 — Auth, Sessions, RBAC & 7 Mandatory Tenant-Isolation Invariants > Registers, verifies email, logs in, and rejects mass-assignment of isPlatformAdmin  1525ms
+ ✓ src/tests/phase5-inventory-reports.test.ts (2 tests) 1116ms
+ ✓ src/tests/phase4-ops.test.ts (3 tests) 1266ms
+   ✓ Phase 4 — KDS, POS, Billing, Refunds & Sandbox Webhook Idempotency > Task 3 Audit: Rejects payment on cancelled order, handles partial vs full refund status, concurrent webhook replay & concurrent idempotency  307ms
+ ✓ src/tests/health.test.ts (3 tests) 9ms
+ ✓ src/tests/staging-config-adapters.test.ts (7 tests) 12ms
+ ↓ src/tests/replica-set-transactions.test.ts (4 tests | 4 skipped)
+
+ Test Files  9 passed | 1 skipped (10)
+      Tests  36 passed | 4 skipped (40)
+   Start at  16:45:28
+   Duration  12.59s (transform 132ms, setup 0ms, collect 1.68s, tests 10.14s, environment 1ms, prepare 219ms)
+
+
+=== 3. WEB TESTS ===
+
+ RUN  v3.2.7 /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/apps/web
+
+ ✓ src/test/App.test.tsx (1 test) 39ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  16:45:41
+   Duration  636ms (transform 37ms, setup 78ms, collect 98ms, tests 39ms, environment 221ms, prepare 103ms)
+
+
+=== 4. MONGODB REPLICA SET (rs0) ACID TRANSACTION TESTS ===
+
+ RUN  v3.2.7 /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/apps/api
+
+ ✓ src/tests/replica-set-transactions.test.ts > MongoDB Replica Set — True Multi-Document ACID Transactions > verifies active Replica Set membership (rs0) 2ms
+ ✓ src/tests/replica-set-transactions.test.ts > MongoDB Replica Set — True Multi-Document ACID Transactions > commits multi-document inventory debit + ledger entry atomically 67ms
+ ✓ src/tests/replica-set-transactions.test.ts > MongoDB Replica Set — True Multi-Document ACID Transactions > rolls back BOTH inventory debit and ledger insert on mid-transaction failure 14ms
+ ✓ src/tests/replica-set-transactions.test.ts > MongoDB Replica Set — True Multi-Document ACID Transactions > rolls back Payment.refundedMinor and Refund record on mid-transaction failure 13ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  16:46:03
+   Duration  723ms (transform 31ms, setup 0ms, collect 112ms, tests 523ms, environment 0ms, prepare 22ms)
+

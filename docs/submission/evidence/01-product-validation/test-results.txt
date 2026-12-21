@@ -1,0 +1,12 @@
+
+ RUN  v3.2.7 /Users/devamtailor/.t3/scratch/2026-12-20-step-1-get-the-project-bbf533e1/CafeFlow-New/apps/api
+
+ ✓ src/tests/phase2-menu.test.ts > Phase 2 — Store Profiles, Branding, Menu, Taxes, Discounts & Cross-Tenant Guards > Updates StoreProfile branding, StoreSettings, Taxes, and Discounts 32ms
+ ✓ src/tests/phase2-menu.test.ts > Phase 2 — Store Profiles, Branding, Menu, Taxes, Discounts & Cross-Tenant Guards > Creates category & product with variants/addons, and blocks cross-tenant categoryId assignment 29ms
+ ✓ src/tests/phase2-menu.test.ts > Phase 2 — Store Profiles, Branding, Menu, Taxes, Discounts & Cross-Tenant Guards > Rejects invalid product create/update payloads (empty name, negative price, negative variant effective price, duplicate names, empty PATCH, invalid IDs) 98ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  15:59:45
+   Duration  1.74s (transform 114ms, setup 0ms, collect 414ms, tests 1.24s, environment 0ms, prepare 26ms)
+
